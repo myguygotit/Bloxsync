@@ -5,10 +5,10 @@ const { getSettings } = require('./config');
 
 class SyncEngine {
   /**
-   * Imports scripts, models, GUIs, Lighting, and Game Settings from Studio into the map's src directory.
+   * Imports scripts, models, GUIs, Lighting, and Game Settings from Studio directly into the map directory.
    */
-  importDataFromStudio(srcDir, payload) {
-    ensureDirSync(srcDir);
+  importDataFromStudio(mapDir, payload) {
+    ensureDirSync(mapDir);
     const settings = getSettings();
     const scriptList = payload.scripts || [];
     const modelList = payload.models || [];
@@ -44,7 +44,7 @@ class SyncEngine {
       }
     }
 
-    // 2. Import Scripts
+    // 2. Import Scripts directly into mapDir/<Service>/...
     for (const item of scriptList) {
       if (!item.path || !Array.isArray(item.path) || item.path.length === 0) continue;
 
@@ -52,7 +52,7 @@ class SyncEngine {
       const scriptName = pathSegments[pathSegments.length - 1];
       const parentSegments = pathSegments.slice(0, pathSegments.length - 1);
 
-      const parentDir = path.join(srcDir, ...parentSegments);
+      const parentDir = path.join(mapDir, ...parentSegments);
       ensureDirSync(parentDir);
 
       const ext = getScriptExtension(item.className, item.runContext);
@@ -103,7 +103,7 @@ class SyncEngine {
       }
     }
 
-    // 3. Import Models
+    // 3. Import Models directly into mapDir/Workspace/...
     let importedModelsCount = 0;
     const groupedDuplicates = {};
 
@@ -131,7 +131,7 @@ class SyncEngine {
           continue;
         }
 
-        const modelFolder = path.join(srcDir, ...pathSegments);
+        const modelFolder = path.join(mapDir, ...pathSegments);
         ensureDirSync(modelFolder);
 
         if (settings.importModelLocations && (m.position || m.orientation || m.primaryPart)) {
@@ -148,7 +148,7 @@ class SyncEngine {
       }
 
       if (Object.keys(groupedDuplicates).length > 0) {
-        const catalogPath = path.join(srcDir, 'Workspace', '_duplicates_catalog.json');
+        const catalogPath = path.join(mapDir, 'Workspace', '_duplicates_catalog.json');
         writeJsonSync(catalogPath, {
           description: 'Catalog of duplicate models grouped to prevent IDE folder flooding',
           duplicates: groupedDuplicates
@@ -156,12 +156,12 @@ class SyncEngine {
       }
     }
 
-    // 4. Import GUI Declarative Trees
+    // 4. Import GUI Declarative Trees directly into mapDir/StarterGui/<GuiName>/gui.json
     let importedGuisCount = 0;
     if (guiList.length > 0) {
       for (const g of guiList) {
         if (!g.name || !g.tree) continue;
-        const guiFolder = path.join(srcDir, 'StarterGui', sanitizeName(g.name));
+        const guiFolder = path.join(mapDir, 'StarterGui', sanitizeName(g.name));
         ensureDirSync(guiFolder);
 
         const guiFilePath = path.join(guiFolder, 'gui.json');
@@ -171,25 +171,25 @@ class SyncEngine {
       }
     }
 
-    // 5. Import Lighting Settings & Effects
+    // 5. Import Lighting Settings directly into mapDir/Lighting/lighting.json
     if (lightingData) {
-      const lightingDir = path.join(srcDir, 'Lighting');
+      const lightingDir = path.join(mapDir, 'Lighting');
       ensureDirSync(lightingDir);
       const lightingPath = path.join(lightingDir, 'lighting.json');
       writeJsonSync(lightingPath, lightingData);
       writtenFiles.add(path.resolve(lightingPath));
     }
 
-    // 6. Import World Settings
+    // 6. Import World Settings directly into mapDir/game_settings.json
     if (worldSettings) {
-      const worldPath = path.join(srcDir, 'game_settings.json');
+      const worldPath = path.join(mapDir, 'game_settings.json');
       writeJsonSync(worldPath, worldSettings);
       writtenFiles.add(path.resolve(worldPath));
     }
 
     // Save structure metadata
     if (Object.keys(modelMetaMap).length > 0) {
-      const metaPath = path.join(srcDir, '.structure_meta.json');
+      const metaPath = path.join(mapDir, '.structure_meta.json');
       const existingMeta = readJsonSync(metaPath, {});
       const mergedMeta = { ...existingMeta, ...modelMetaMap };
       writeJsonSync(metaPath, mergedMeta);
@@ -206,19 +206,104 @@ class SyncEngine {
     };
   }
 
-  importScriptsFromStudio(srcDir, scriptList) {
-    return this.importDataFromStudio(srcDir, { scripts: scriptList });
+  importScriptsFromStudio(mapDir, scriptList) {
+    return this.importDataFromStudio(mapDir, { scripts: scriptList });
+  }
+
+  /**
+   * Reads all script and model files from the map directory.
+   */
+  exportScriptsToStudio(mapDir) {
+    if (!fs.existsSync(mapDir)) return { scripts: [], models: [], structureMeta: {} };
+
+    const scriptResults = [];
+    const modelResults = [];
+    const metaPath = path.join(mapDir, '.structure_meta.json');
+    const structureMeta = readJsonSync(metaPath, {});
+
+    function scan(dir, relativePath = []) {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        if (entry.name === 'map_info.json' || entry.name === '_duplicates_catalog.json') continue;
+
+        const fullPath = path.join(dir, entry.name);
+
+        if (entry.isDirectory()) {
+          const modelFile = path.join(fullPath, 'model.json');
+          if (fs.existsSync(modelFile)) {
+            const modelData = readJsonSync(modelFile, null);
+            if (modelData) {
+              modelResults.push({
+                path: [...relativePath, entry.name],
+                className: modelData.className || 'Model',
+                position: modelData.position,
+                orientation: modelData.orientation,
+                primaryPart: modelData.primaryPart
+              });
+            }
+          }
+
+          const initEntries = fs.readdirSync(fullPath);
+          const initFile = initEntries.find(name => /^init\.(server\.|client\.|plugin\.)?luau?$/.test(name));
+
+          if (initFile) {
+            const parsed = parseScriptFilename(initFile);
+            if (parsed) {
+              const source = fs.readFileSync(path.join(fullPath, initFile), 'utf8');
+              scriptResults.push({
+                path: [...relativePath, entry.name],
+                className: parsed.className,
+                runContext: parsed.runContext,
+                hasChildren: true,
+                source
+              });
+            }
+          }
+
+          scan(fullPath, [...relativePath, entry.name]);
+        } else if (entry.isFile()) {
+          if (entry.name.startsWith('init.') || entry.name === 'model.json' || entry.name === 'gui.json' || entry.name === 'lighting.json' || entry.name === 'game_settings.json') {
+            continue;
+          }
+
+          const parsed = parseScriptFilename(entry.name);
+          if (parsed) {
+            const source = fs.readFileSync(fullPath, 'utf8');
+            scriptResults.push({
+              path: [...relativePath, parsed.name],
+              className: parsed.className,
+              runContext: parsed.runContext,
+              hasChildren: false,
+              source
+            });
+          }
+        }
+      }
+    }
+
+    scan(mapDir, []);
+    return {
+      scripts: scriptResults,
+      models: modelResults,
+      structureMeta
+    };
   }
 
   /**
    * Resolves an absolute file path into an instance path or configuration target.
    */
-  resolveInstancePathFromFile(srcDir, filePath) {
-    const rel = path.relative(srcDir, filePath);
+  resolveInstancePathFromFile(mapDir, filePath) {
+    const rel = path.relative(mapDir, filePath);
     if (rel.startsWith('..')) return null;
 
     const parts = rel.split(/[\\/]/);
     const fileName = parts[parts.length - 1];
+
+    if (fileName === 'map_info.json' || fileName === '_duplicates_catalog.json' || fileName === '.structure_meta.json') {
+      return null;
+    }
 
     if (fileName === 'gui.json') {
       return {

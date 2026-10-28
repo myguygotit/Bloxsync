@@ -16,20 +16,21 @@ When working on a Roblox game in this workspace, BloxSync is the synchronization
 ## 1. How to Detect if BloxSync is Active
 
 Always check if the project is using BloxSync:
-1. Check if `bloxsync.config.json` exists in the workspace root.
+1. Check if `bloxsync.config.json` or `bloxsync.exe` exists in the workspace.
 2. Check if the `maps/` directory exists with `maps/_registry.json`.
 3. Read `maps/_registry.json` to find `activePlaceId` and the active map directory:
-   - Active map path: `maps/<MapName>__<PlaceId>/src/`
-   - **CRITICAL**: Never create or edit files in old or inactive map folders. Always perform your work inside the active map's `src/` directory!
+   - Active map path: `maps/<MapName>__<PlaceId>/`
+   - **CRITICAL**: Never create or edit files in old or inactive map folders. Always perform your work inside the active map's directory!
+   - **NO `src` FOLDER**: All assets live directly in `maps/<MapName>__<PlaceId>/` (e.g. `Workspace/`, `ReplicatedStorage/`).
 
 ---
 
 ## 2. Directory Layout & Hierarchical Rules
 
-Inside `maps/<MapName>__<PlaceId>/src/`:
+Inside `maps/<MapName>__<PlaceId>/`:
 
 ```
-src/
+<MapName>__<PlaceId>/
 ├── Workspace/
 │   ├── _duplicates_catalog.json   # Grouped high-frequency models (e.g. Trees, Rocks)
 │   └── <ModelName>/
@@ -46,7 +47,8 @@ src/
 │       └── <Controller>.client.luau # Complex animation & interaction logic
 ├── Lighting/
 │   └── lighting.json              # TimeOfDay, Atmosphere, Sky, Bloom, SunRays
-└── game_settings.json             # World Gravity, Streaming, FallenParts height
+├── game_settings.json             # World Gravity, Streaming, FallenParts height
+└── map_info.json                  # Map metadata & validation history
 ```
 
 ---
@@ -170,7 +172,7 @@ When implementing complex animations (smooth popups, hover states, bouncy spring
 ## 4. Model Locations (`model.json`)
 
 To change the 3D position or orientation of a model:
-Edit `src/Workspace/<ModelName>/model.json`:
+Edit `Workspace/<ModelName>/model.json`:
 ```json
 {
   "className": "Model",
@@ -186,7 +188,7 @@ BloxSync immediately updates the model's CFrame in Roblox Studio via `model:Pivo
 
 ## 5. Lighting & World Settings
 
-### Lighting (`src/Lighting/lighting.json`)
+### Lighting (`Lighting/lighting.json`)
 ```json
 {
   "ClockTime": 14.5,
@@ -214,7 +216,7 @@ BloxSync immediately updates the model's CFrame in Roblox Studio via `model:Pivo
 }
 ```
 
-### World Settings (`src/game_settings.json`)
+### World Settings (`game_settings.json`)
 ```json
 {
   "Gravity": 196.2,
@@ -227,6 +229,7 @@ BloxSync immediately updates the model's CFrame in Roblox Studio via `model:Pivo
 
 ## 6. Summary Checklist for AI Agents
 - [ ] Determine the active map from `maps/_registry.json`.
+- [ ] Place assets directly in `maps/<MapName>__<PlaceId>/` without using `src/`.
 - [ ] Write Luau files using the proper suffixes: `.server.luau` for Server, `.client.luau` for Client, `.luau` for Modules.
 - [ ] Use `gui.json` with standard Roblox UI classes for GUI layout and styling.
 - [ ] Write smooth UI animations in companion `*.client.luau` files using `TweenService`.

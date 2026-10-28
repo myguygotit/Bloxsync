@@ -44,6 +44,7 @@ class MapManager {
 
   /**
    * Resolves or creates a dedicated workspace directory for the incoming Roblox Studio map.
+   * Maps are stored directly in maps/<FolderName>/ without an extra 'src' subdirectory.
    */
   resolveMap(mapData) {
     this.init();
@@ -58,9 +59,7 @@ class MapManager {
 
     if (mapRecord) {
       const mapFolderPath = path.join(this.mapsDir, mapRecord.folderName);
-      if (!fs.existsSync(mapFolderPath)) {
-        ensureDirSync(path.join(mapFolderPath, 'src'));
-      }
+      ensureDirSync(mapFolderPath);
       
       mapRecord.lastDetectedAt = new Date().toISOString();
       if (placeName && placeName !== 'Roblox_Place' && mapRecord.placeName !== placeName) {
@@ -75,7 +74,7 @@ class MapManager {
       this.saveRegistry(registry);
 
       console.log(`[MapManager] Recognized map: "${mapRecord.placeName}" (PlaceId: ${rawPlaceId})`);
-      console.log(`[MapManager] Directory: ${path.join(this.mapsDir, mapRecord.folderName)}`);
+      console.log(`[MapManager] Directory: ${mapFolderPath}`);
     } else {
       isNewMap = true;
       const cleanName = sanitizeName(placeName);
@@ -88,7 +87,7 @@ class MapManager {
         targetPath = path.join(this.mapsDir, folderName);
       }
 
-      ensureDirSync(path.join(targetPath, 'src'));
+      ensureDirSync(targetPath);
 
       const now = new Date().toISOString();
       mapRecord = {
@@ -121,14 +120,13 @@ class MapManager {
       this.activeMap = mapRecord;
 
       console.log(`[MapManager] New map detected: "${placeName}" (PlaceId: ${rawPlaceId})`);
-      console.log(`[MapManager] Assigned directory: ${path.join(this.mapsDir, folderName)}`);
+      console.log(`[MapManager] Assigned directory: ${targetPath}`);
     }
 
     return {
       mapRecord,
       isNewMap,
-      mapDir: path.join(this.mapsDir, mapRecord.folderName),
-      srcDir: path.join(this.mapsDir, mapRecord.folderName, 'src')
+      mapDir: path.join(this.mapsDir, mapRecord.folderName)
     };
   }
 

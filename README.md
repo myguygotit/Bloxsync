@@ -9,10 +9,12 @@ BloxSync provides automatic map detection, multi-map workspace isolation, deep h
 ## Key Features
 
 - **Automatic Map Detection & Multi-Place Isolation**: Detects `PlaceId`, `UniverseId`, and place version. Automatically creates an isolated directory (`maps/<MapName>__<PlaceId>/`) for each place to prevent cross-map file contamination, recording full validation history in `map_info.json`.
+- **Direct Clean Folder Layout**: Assets live directly in `maps/<MapName>__<PlaceId>/` (no nested `src/` wrapper needed).
 - **Deep Hierarchical Asset Mapping**: Faithfully preserves complex DataModel hierarchies:
   - `Workspace > Model > Model > Script` maps directly to `Workspace/Model/Model/Script.server.luau`.
   - `ReplicatedStorage > Folder > ModuleScript` maps to `ReplicatedStorage/Folder/ModuleScript.luau`.
   - Scripts containing child scripts are cleanly structured as directories with `init.server.luau` or `init.client.luau`.
+- **Standalone Windows Executable**: Run natively via `bloxsync.exe` without needing complex terminal arguments. Double-clicking starts the server automatically.
 - **Declarative GUI with Complex Animations**: Synchronizes GUI screens in `StarterGui/<GuiName>/gui.json` for visual styling and layout, paired with companion client scripts (`*.client.luau`) driving UI animations via Roblox `TweenService` and `CanvasGroup`.
 - **3D Model Locations & Duplicate Filtering**: Captures 3D spatial properties (`Position`, `Orientation`, `PrimaryPart`) in `model.json`. Automatically detects high-frequency duplicate models (such as trees or rocks) and groups them into `_duplicates_catalog.json` to prevent IDE folder flooding.
 - **Lighting & Game Settings Sync**: Live-synchronizes atmosphere, sky, post-effects, and clock time in `Lighting/lighting.json`, along with physics and streaming properties in `game_settings.json`.
@@ -24,6 +26,8 @@ BloxSync provides automatic map detection, multi-map workspace isolation, deep h
 ## Project Structure
 
 ```text
+├── bloxsync.exe                  # Standalone Windows executable
+├── Start-BloxSync.bat            # 1-Click launcher
 ├── .agents/
 │   └── skills/
 │       └── bloxsync/
@@ -37,17 +41,23 @@ BloxSync provides automatic map detection, multi-map workspace isolation, deep h
 │   ├── fileWatcher.js            # Live file watcher for IDE modifications
 │   ├── dashboard.js              # Web management dashboard
 │   ├── config.js                 # Server and workspace configurations
+│   ├── launcher.cs               # C# native launcher source
 │   └── utils.js                  # Path sanitization and Luau utilities
 ├── plugin/
 │   └── BloxSync.server.luau      # Roblox Studio plugin source
 ├── maps/                         # Isolated map directories
-│   └── _registry.json            # Registry index of detected maps
+│   ├── _registry.json            # Registry index of detected maps
+│   └── <MapName>__<PlaceId>/     # Clean map directory (no 'src' wrapper)
+│       ├── Workspace/
+│       ├── ReplicatedStorage/
+│       ├── StarterGui/
+│       ├── Lighting/
+│       ├── game_settings.json
+│       └── map_info.json
 ├── scripts/
 │   ├── install-plugin.js         # Studio plugin installer
 │   └── create-desktop-shortcut.js # Desktop launcher generator
 ├── bloxsync.config.json          # Workspace settings
-├── Start-BloxSync.bat            # Windows one-click launcher
-├── bloxsync.bat                  # CLI batch helper
 ├── AGENTS.md                     # Project instructions for AI agents
 ├── package.json
 └── LICENSE
@@ -57,29 +67,38 @@ BloxSync provides automatic map detection, multi-map workspace isolation, deep h
 
 ## Getting Started
 
-### 1-Click Launch (Windows)
+### Option 1: Standalone Executable (`bloxsync.exe`)
+
+You can run `bloxsync.exe` directly:
+- **Double-click `bloxsync.exe`**: Automatically starts the server and opens the Web Dashboard.
+- **Run from Terminal / Command Prompt**:
+  ```powershell
+  # Start the sync engine in current folder
+  .\bloxsync.exe serve
+
+  # Start and target a specific project folder
+  .\bloxsync.exe serve D:\MyRobloxProject
+
+  # Check active map and registered places
+  .\bloxsync.exe status
+
+  # List all detected maps
+  .\bloxsync.exe maps
+
+  # Install or update Studio plugin
+  .\bloxsync.exe install-plugin
+  ```
+
+### Option 2: 1-Click Launcher (Windows)
 
 Double-click `Start-BloxSync.bat` or the `BloxSync` shortcut created on your Desktop.
 
-This automatically:
-1. Installs and updates the Studio plugin in `%LOCALAPPDATA%\Roblox\Plugins\BloxSync.lua`.
-2. Starts the synchronization server on `http://127.0.0.1:38888`.
-3. Opens the Web Dashboard in your default browser.
-
-### Command Line Interface
+### Option 3: Node / NPM CLI
 
 ```bash
-# Start server and file watcher
 npm start
-
-# Install or update Studio plugin
-npm run install-plugin
-
-# Check active map and registered places
 npm run status
-
-# List all detected maps and validation history
-npm run maps
+npm run install-plugin
 ```
 
 ---

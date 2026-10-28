@@ -5,8 +5,9 @@ This repository uses **BloxSync**, a zero-config Roblox Studio <-> IDE synchroni
 ## Agent Instructions:
 
 1. **Active Map Detection**:
-   - Always inspect `maps/_registry.json` to find `activePlaceId` and the active map directory (`maps/<MapName>__<PlaceId>/src/`).
-   - Only make edits inside the **active map's `src/` directory**. Never touch inactive maps.
+   - Always inspect `maps/_registry.json` to find `activePlaceId` and the active map directory (`maps/<MapName>__<PlaceId>/`).
+   - Only make edits inside the **active map's directory**. Never touch inactive maps.
+   - **NOTE**: Assets are placed directly in the map folder (e.g. `maps/<MapName>__<PlaceId>/Workspace/`). Do NOT create or use a `src/` subdirectory.
 
 2. **Luau Scripts**:
    - Server scripts: `<Name>.server.luau`

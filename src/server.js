@@ -119,7 +119,7 @@ function createServer() {
         }
 
         const resolved = mapManager.resolveMap(body);
-        fileWatcher.setWatchTarget(resolved.srcDir);
+        fileWatcher.setWatchTarget(resolved.mapDir);
 
         return sendJson(res, 200, {
           status: 'connected',
@@ -140,7 +140,7 @@ function createServer() {
         const body = await readRequestBody(req);
         const resolved = mapManager.resolveMap(body.map || { placeId: body.placeId, placeName: body.placeName });
         
-        const importResult = syncEngine.importDataFromStudio(resolved.srcDir, {
+        const importResult = syncEngine.importDataFromStudio(resolved.mapDir, {
           scripts: body.scripts || [],
           models: body.models || [],
           guis: body.guis || [],
@@ -162,7 +162,7 @@ function createServer() {
           }
         });
 
-        fileWatcher.setWatchTarget(resolved.srcDir);
+        fileWatcher.setWatchTarget(resolved.mapDir);
 
         console.log(`[SyncEngine] Synced ${importResult.totalProcessed} scripts, ${importResult.importedModelsCount} models into ${resolved.mapRecord.folderName}`);
 
@@ -193,8 +193,8 @@ function createServer() {
           return sendJson(res, 404, { error: 'No active map found' });
         }
 
-        const srcDir = path.join(mapManager.mapsDir, mapRecord.folderName, 'src');
-        const exportData = syncEngine.exportScriptsToStudio(srcDir);
+        const mapDir = path.join(mapManager.mapsDir, mapRecord.folderName);
+        const exportData = syncEngine.exportScriptsToStudio(mapDir);
 
         return sendJson(res, 200, {
           map: mapRecord,
@@ -217,11 +217,11 @@ function createServer() {
         let targetDir = mapManager.mapsDir;
         if (!body.isRoot) {
           if (body.folderName) {
-            targetDir = path.join(mapManager.mapsDir, body.folderName, 'src');
+            targetDir = path.join(mapManager.mapsDir, body.folderName);
           } else {
             const active = mapManager.getActiveMap();
             if (active) {
-              targetDir = path.join(mapManager.mapsDir, active.folderName, 'src');
+              targetDir = path.join(mapManager.mapsDir, active.folderName);
             }
           }
         }
