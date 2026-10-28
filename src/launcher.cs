@@ -34,6 +34,7 @@ namespace BloxSync
                 return 1;
             }
 
+            string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
             Process server = null;
             try
             {
@@ -41,7 +42,7 @@ namespace BloxSync
                 {
                     FileName = nodePath,
                     Arguments = "\"" + binJs + "\" serve",
-                    WorkingDirectory = Environment.CurrentDirectory,
+                    WorkingDirectory = exeDir,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
@@ -82,7 +83,7 @@ namespace BloxSync
                 ScriptErrorsSuppressed = true
             };
 
-            browser.Navigate("http://127.0.0.1:38888/");
+            browser.Navigate("http://127.0.0.1:38888/?t=" + DateTime.UtcNow.Ticks);
             form.Controls.Add(browser);
 
             form.FormClosing += (s, e) =>
