@@ -1,8 +1,7 @@
 const http = require('http');
-const url = require('url');
 const path = require('path');
 const fs = require('fs');
-const { exec } = require('child_process');
+const { spawn, exec } = require('child_process');
 const config = require('./config');
 const { PORT, HOST, AUTO_FETCH_ON_STARTUP, getSettings, updateSettings } = config;
 const mapManager = require('./mapManager');
@@ -58,17 +57,13 @@ function openFolderInExplorer(targetDir) {
       }
     }
 
-    const escaped = targetDir.replace(/'/g, "''");
-    exec(`powershell.exe -NoProfile -Command "Invoke-Item -LiteralPath '${escaped}'"`, (err) => {
-      if (err) {
-        exec(`start "" "${targetDir}"`, (err2) => {
-          if (err2) return reject(err2);
-          resolve(targetDir);
-        });
-      } else {
-        resolve(targetDir);
-      }
-    });
+    try {
+      const child = spawn('explorer.exe', [targetDir], { detached: true, stdio: 'ignore' });
+      child.unref();
+      resolve(targetDir);
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 
@@ -84,7 +79,7 @@ function promptBrowseFolder() {
       }
     `;
 
-    exec(`powershell.exe -NoProfile -Command "${psScript.replace(/\n/g, ' ')}"`, (err, stdout) => {
+    exec(`powershell.exe -NoProfile -STA -Command "${psScript.replace(/\n/g, ' ')}"`, (err, stdout) => {
       if (err) return reject(err);
       const chosen = stdout.trim();
       resolve(chosen || null);
@@ -94,8 +89,11 @@ function promptBrowseFolder() {
 
 function createServer() {
   const server = http.createServer(async (req, res) => {
-    const parsedUrl = url.parse(req.url, true);
+    // Use WHATWG URL API instead of legacy url.parse to prevent deprecation warning
+    const hostHeader = req.headers.host || `${HOST}:${PORT}`;
+    const parsedUrl = new URL(req.url, `http://${hostHeader}`);
     const pathname = parsedUrl.pathname;
+    const searchParams = parsedUrl.searchParams;
     const method = req.method;
 
     if (method === 'OPTIONS') {
@@ -243,7 +241,7 @@ function createServer() {
 
       // 4. Poll for IDE changes
       if (pathname === '/api/poll-changes' && method === 'GET') {
-        const timeoutMs = parseInt(parsedUrl.query.timeout || '10000', 10);
+        const timeoutMs = parseInt(searchParams.get('timeout') || '10000', 10);
         const events = await fileWatcher.waitForEvents(timeoutMs);
         return sendJson(res, 200, {
           events: events
@@ -252,7 +250,7 @@ function createServer() {
 
       // 5. Export IDE files to Studio
       if (pathname === '/api/export' && method === 'GET') {
-        const placeId = parsedUrl.query.placeId;
+        const placeId = searchParams.get('placeId');
         const registry = mapManager.getRegistry();
         const mapRecord = placeId ? registry.maps[String(placeId)] : mapManager.getActiveMap();
 
@@ -278,7 +276,7 @@ function createServer() {
         });
       }
 
-      // 7. Open Folder
+      // 7. Open Folder in Explorer
       if (pathname === '/api/open-folder' && method === 'POST') {
         const body = await readRequestBody(req);
         let targetDir = mapManager.mapsDir;

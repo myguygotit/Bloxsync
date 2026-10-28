@@ -2,61 +2,163 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Reflection;
+using System.Windows.Forms;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace BloxSync
 {
-    class Program
+    static class Program
     {
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetConsoleWindow();
+
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        const int SW_HIDE = 0;
+
+        [STAThread]
         static int Main(string[] args)
         {
-            Console.Title = "BloxSync";
-
-            string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            string binJs = Path.Combine(exeDir, "bin", "bloxsync.js");
-
-            if (!File.Exists(binJs))
+            if (args.Length > 0)
             {
-                DirectoryInfo parent = Directory.GetParent(exeDir);
-                if (parent != null)
+                return RunCli(args);
+            }
+
+            // Hide console window when double-clicked so only the desktop GUI is visible
+            IntPtr handle = GetConsoleWindow();
+            if (handle != IntPtr.Zero)
+            {
+                ShowWindow(handle, SW_HIDE);
+            }
+
+            return RunDesktopApp();
+        }
+
+        static int RunDesktopApp()
+        {
+            try
+            {
+                string appName = Process.GetCurrentProcess().ProcessName + ".exe";
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION"))
                 {
-                    string parentBin = Path.Combine(parent.FullName, "bin", "bloxsync.js");
-                    if (File.Exists(parentBin))
+                    if (key != null)
                     {
-                        binJs = parentBin;
+                        key.SetValue(appName, 11001, RegistryValueKind.DWord);
                     }
                 }
             }
+            catch { }
 
             string nodePath = FindNodeExecutable();
-            if (string.IsNullOrEmpty(nodePath))
+            string binJs = FindBinScript();
+
+            if (string.IsNullOrEmpty(nodePath) || string.IsNullOrEmpty(binJs))
             {
-                Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine("[BloxSync Error] Node.js runtime not found.");
-                Console.ResetColor();
-                Console.WriteLine("Please ensure Node.js is installed or located in LocalAppData.");
-                Console.WriteLine("Press any key to exit...");
-                Console.ReadKey();
+                MessageBox.Show(
+                    "Could not locate Node.js or BloxSync scripts.\nPlease ensure Node.js is installed or located in LocalAppData.",
+                    "BloxSync Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
                 return 1;
             }
 
-            string commandArgs = "";
-            if (args.Length == 0)
+            Process serverProcess = null;
+            try
             {
-                commandArgs = string.Format("\"{0}\" serve", binJs);
-            }
-            else
-            {
-                commandArgs = string.Format("\"{0}\"", binJs);
-                foreach (string a in args)
+                var startInfo = new ProcessStartInfo
                 {
-                    if (a.Contains(" "))
+                    FileName = nodePath,
+                    Arguments = string.Format("\"{0}\" serve", binJs),
+                    WorkingDirectory = Environment.CurrentDirectory,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                serverProcess = Process.Start(startInfo);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Failed to launch BloxSync server: " + ex.Message, "BloxSync", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
+
+            System.Threading.Thread.Sleep(1200);
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            Form form = new Form
+            {
+                Text = "BloxSync - Studio & IDE Bridge",
+                Width = 1060,
+                Height = 720,
+                StartPosition = FormStartPosition.CenterScreen,
+                BackColor = Color.FromArgb(11, 13, 20),
+                MinimumSize = new Size(800, 600)
+            };
+
+            WebBrowser browser = new WebBrowser
+            {
+                Dock = DockStyle.Fill,
+                IsWebBrowserContextMenuEnabled = false,
+                WebBrowserShortcutsEnabled = true,
+                ScriptErrorsSuppressed = true
+            };
+
+            browser.Navigate("http://127.0.0.1:38888/");
+            form.Controls.Add(browser);
+
+            form.FormClosing += (s, e) =>
+            {
+                try
+                {
+                    if (serverProcess != null && !serverProcess.HasExited)
                     {
-                        commandArgs += " \"" + a + "\"";
+                        serverProcess.Kill();
                     }
-                    else
-                    {
-                        commandArgs += " " + a;
-                    }
+                }
+                catch { }
+            };
+
+            Application.Run(form);
+
+            try
+            {
+                if (serverProcess != null && !serverProcess.HasExited)
+                {
+                    serverProcess.Kill();
+                }
+            }
+            catch { }
+
+            return 0;
+        }
+
+        static int RunCli(string[] args)
+        {
+            string nodePath = FindNodeExecutable();
+            string binJs = FindBinScript();
+
+            if (string.IsNullOrEmpty(nodePath) || string.IsNullOrEmpty(binJs))
+            {
+                Console.WriteLine("[BloxSync Error] Node.js or BloxSync scripts not found.");
+                return 1;
+            }
+
+            string commandArgs = string.Format("\"{0}\"", binJs);
+            foreach (string a in args)
+            {
+                if (a.Contains(" "))
+                {
+                    commandArgs += " \"" + a + "\"";
+                }
+                else
+                {
+                    commandArgs += " " + a;
                 }
             }
 
@@ -65,24 +167,8 @@ namespace BloxSync
                 FileName = nodePath,
                 Arguments = commandArgs,
                 WorkingDirectory = Environment.CurrentDirectory,
-                UseShellExecute = false,
-                RedirectStandardInput = false,
-                RedirectStandardOutput = false,
-                RedirectStandardError = false
+                UseShellExecute = false
             };
-
-            if (args.Length == 0)
-            {
-                System.Threading.ThreadPool.QueueUserWorkItem(delegate
-                {
-                    System.Threading.Thread.Sleep(1500);
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo("http://localhost:38888") { UseShellExecute = true });
-                    }
-                    catch { }
-                });
-            }
 
             try
             {
@@ -94,11 +180,24 @@ namespace BloxSync
             }
             catch (Exception ex)
             {
-                Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine("[BloxSync Process Error] " + ex.Message);
-                Console.ResetColor();
+                Console.WriteLine("[BloxSync Error] " + ex.Message);
                 return 1;
             }
+        }
+
+        static string FindBinScript()
+        {
+            string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            string binJs = Path.Combine(exeDir, "bin", "bloxsync.js");
+            if (File.Exists(binJs)) return binJs;
+
+            DirectoryInfo parent = Directory.GetParent(exeDir);
+            if (parent != null)
+            {
+                string parentBin = Path.Combine(parent.FullName, "bin", "bloxsync.js");
+                if (File.Exists(parentBin)) return parentBin;
+            }
+            return null;
         }
 
         static string FindNodeExecutable()
