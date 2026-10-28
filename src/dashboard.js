@@ -208,8 +208,12 @@ function getDashboardHtml() {
       color: var(--text-muted);
       margin-top: 3px;
     }
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
     .form-input {
-      width: 100%;
+      flex: 1;
       background: #12141c;
       border: 1px solid var(--card-border);
       border-radius: 6px;
@@ -232,12 +236,12 @@ function getDashboardHtml() {
       background: #1e293b;
       border: 1px solid var(--accent);
       color: white;
-      padding: 10px 18px;
-      border-radius: 6px;
+      padding: 12px 20px;
+      border-radius: 8px;
       font-size: 13px;
       display: none;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-      z-index: 100;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+      z-index: 1000;
     }
   </style>
 </head>
@@ -282,7 +286,7 @@ function getDashboardHtml() {
             <span class="stat-val" id="activeLastSynced">Never</span>
           </div>
           <div class="button-group">
-            <button class="btn" onclick="openActiveFolder()">Open Map Folder</button>
+            <button class="btn" onclick="openActiveFolder()">Open Active Map Folder</button>
             <button class="btn btn-secondary" onclick="openMapsRoot()">View All Maps</button>
           </div>
         </div>
@@ -304,13 +308,18 @@ function getDashboardHtml() {
     </div>
 
     <div class="card">
-      <h2>Model Location & Duplicate Filter Settings</h2>
+      <h2>Storage Location & Settings</h2>
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
         <div>
           <div class="form-group">
             <label class="form-label">Maps Storage Directory</label>
-            <input type="text" class="form-input" id="inputMapsDir" value="./maps">
-            <div class="form-hint">Directory where map folders are created (relative or absolute path).</div>
+            <div class="input-row">
+              <input type="text" class="form-input" id="inputMapsDir" value="./maps">
+              <button class="btn btn-secondary" style="white-space:nowrap;" onclick="browseFolder()">Browse...</button>
+            </div>
+            <div class="form-hint" style="margin-top:4px;">
+              Active: <code id="activeMapsDirDisplay" style="color:#93c5fd;">...</code>
+            </div>
           </div>
 
           <label class="form-check">
@@ -353,7 +362,7 @@ function getDashboardHtml() {
             <tr>
               <th>Map Name</th>
               <th>Place ID</th>
-              <th>Directory</th>
+              <th>Folder</th>
               <th>Last Synced</th>
               <th>Action</th>
             </tr>
@@ -376,11 +385,30 @@ function getDashboardHtml() {
       setTimeout(() => { t.style.display = 'none'; }, 3000);
     }
 
+    async function browseFolder() {
+      showToast('Opening folder browser...');
+      try {
+        const res = await fetch('/api/browse-folder', { method: 'POST' });
+        const data = await res.json();
+        if (data.success && data.selectedPath) {
+          document.getElementById('inputMapsDir').value = data.selectedPath;
+          document.getElementById('activeMapsDirDisplay').innerText = data.selectedPath;
+          showToast('Updated storage location: ' + data.selectedPath);
+          refreshData();
+        } else if (data.cancelled) {
+          showToast('Folder selection cancelled.');
+        }
+      } catch (e) {
+        showToast('Could not open folder picker.');
+      }
+    }
+
     async function loadSettings() {
       try {
         const res = await fetch('/api/settings');
         const settings = await res.json();
         document.getElementById('inputMapsDir').value = settings.mapsDir || './maps';
+        document.getElementById('activeMapsDirDisplay').innerText = settings.currentMapsDir || settings.mapsDir || './maps';
         document.getElementById('checkImportModels').checked = !!settings.importModels;
         document.getElementById('checkImportLocations').checked = !!settings.importModelLocations;
         document.getElementById('checkGroupDuplicates').checked = !!settings.groupDuplicates;
@@ -414,7 +442,8 @@ function getDashboardHtml() {
         });
         const data = await res.json();
         if (data.success) {
-          showToast('Settings saved.');
+          document.getElementById('activeMapsDirDisplay').innerText = data.currentMapsDir || payload.mapsDir;
+          showToast('Settings saved successfully.');
           refreshData();
         }
       } catch (err) {
@@ -438,11 +467,15 @@ function getDashboardHtml() {
         const res = await fetch('/api/status');
         const data = await res.json();
         
+        if (data.mapsDir) {
+          document.getElementById('activeMapsDirDisplay').innerText = data.mapsDir;
+        }
+
         const active = data.activeMap;
         if (active) {
           document.getElementById('activeMapTitle').innerText = active.placeName || 'Unnamed Place';
           document.getElementById('activePlaceId').innerText = active.placeId;
-          document.getElementById('activeFolder').innerText = 'maps/' + active.folderName;
+          document.getElementById('activeFolder').innerText = active.folderName;
           document.getElementById('activeLastSynced').innerText = active.lastSyncedAt ? new Date(active.lastSyncedAt).toLocaleTimeString() : 'Never';
 
           const banner = document.getElementById('warningBanner');
@@ -497,7 +530,7 @@ function getDashboardHtml() {
           <tr>
             <td><strong>\${escapeHtml(m.placeName)}</strong></td>
             <td><span class="history-tag">\${m.placeId}</span></td>
-            <td><code style="font-size:12px; color:#93c5fd;">maps/\${escapeHtml(m.folderName)}</code></td>
+            <td><code style="font-size:12px; color:#93c5fd;">\${escapeHtml(m.folderName)}</code></td>
             <td style="font-size:12px; color:var(--text-muted);">\${lastSync}</td>
             <td>
               <button class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="openFolderByName('\${escapeHtml(m.folderName)}')">Open</button>
@@ -536,7 +569,7 @@ function getDashboardHtml() {
         });
         const data = await res.json();
         if (data.success) {
-          showToast('Opened maps/' + name);
+          showToast('Opened ' + name);
         } else {
           showToast('Failed to open folder.');
         }

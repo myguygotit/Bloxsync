@@ -1,6 +1,7 @@
 const http = require('http');
 const url = require('url');
 const path = require('path');
+const fs = require('fs');
 const { exec } = require('child_process');
 const config = require('./config');
 const { PORT, HOST, AUTO_FETCH_ON_STARTUP, getSettings, updateSettings } = config;
@@ -42,6 +43,53 @@ function sendJson(res, statusCode, data) {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization'
   });
   res.end(json);
+}
+
+function openFolderInExplorer(targetDir) {
+  return new Promise((resolve, reject) => {
+    if (!targetDir) {
+      targetDir = config.getMapsDir();
+    }
+    if (!fs.existsSync(targetDir)) {
+      try {
+        fs.mkdirSync(targetDir, { recursive: true });
+      } catch (err) {
+        return reject(err);
+      }
+    }
+
+    const escaped = targetDir.replace(/'/g, "''");
+    exec(`powershell.exe -NoProfile -Command "Invoke-Item -LiteralPath '${escaped}'"`, (err) => {
+      if (err) {
+        exec(`start "" "${targetDir}"`, (err2) => {
+          if (err2) return reject(err2);
+          resolve(targetDir);
+        });
+      } else {
+        resolve(targetDir);
+      }
+    });
+  });
+}
+
+function promptBrowseFolder() {
+  return new Promise((resolve, reject) => {
+    const psScript = `
+      Add-Type -AssemblyName System.Windows.Forms;
+      $f = New-Object System.Windows.Forms.FolderBrowserDialog;
+      $f.Description = 'Select where you want BloxSync to place your game maps:';
+      $f.ShowNewFolderButton = $true;
+      if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+        Write-Output $f.SelectedPath
+      }
+    `;
+
+    exec(`powershell.exe -NoProfile -Command "${psScript.replace(/\n/g, ' ')}"`, (err, stdout) => {
+      if (err) return reject(err);
+      const chosen = stdout.trim();
+      resolve(chosen || null);
+    });
+  });
 }
 
 function createServer() {
@@ -109,6 +157,25 @@ function createServer() {
           settings: updated,
           currentMapsDir: config.getMapsDir()
         });
+      }
+
+      // 1.2 Interactive Folder Browser Dialog
+      if (pathname === '/api/browse-folder' && method === 'POST') {
+        try {
+          const selectedPath = await promptBrowseFolder();
+          if (selectedPath) {
+            updateSettings({ mapsDir: selectedPath });
+            mapManager.init();
+            return sendJson(res, 200, {
+              success: true,
+              selectedPath: selectedPath,
+              currentMapsDir: config.getMapsDir()
+            });
+          }
+          return sendJson(res, 200, { success: false, cancelled: true });
+        } catch (err) {
+          return sendJson(res, 500, { error: err.message });
+        }
       }
 
       // 2. Handshake from Studio
@@ -220,19 +287,19 @@ function createServer() {
             targetDir = path.join(mapManager.mapsDir, body.folderName);
           } else {
             const active = mapManager.getActiveMap();
-            if (active) {
+            if (active && active.folderName) {
               targetDir = path.join(mapManager.mapsDir, active.folderName);
             }
           }
         }
 
-        exec(`explorer.exe "${targetDir}"`, (err) => {
-          if (err) {
-            return sendJson(res, 500, { error: err.message });
-          }
-          return sendJson(res, 200, { success: true, path: targetDir });
-        });
-        return;
+        try {
+          const opened = await openFolderInExplorer(targetDir);
+          return sendJson(res, 200, { success: true, path: opened });
+        } catch (err) {
+          console.error('[OpenFolder Error]:', err.message);
+          return sendJson(res, 500, { error: err.message });
+        }
       }
 
       // 8. Reinstall Plugin
