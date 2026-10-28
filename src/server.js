@@ -74,7 +74,10 @@ function promptBrowseFolder() {
       $f = New-Object System.Windows.Forms.FolderBrowserDialog;
       $f.Description = 'Select where you want BloxSync to place your game maps:';
       $f.ShowNewFolderButton = $true;
-      if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+      $top = New-Object System.Windows.Forms.Form;
+      $top.TopMost = $true;
+      if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
         Write-Output $f.SelectedPath
       }
     `;
@@ -114,6 +117,20 @@ function createServer() {
           'Content-Length': Buffer.byteLength(html)
         });
         return res.end(html);
+      }
+
+      // 0.1 Brand Logo
+      if (pathname === '/api/logo.png' && method === 'GET') {
+        const logoPath = path.resolve(__dirname, '..', 'assets', 'logo.png');
+        if (fs.existsSync(logoPath)) {
+          const imgBuffer = fs.readFileSync(logoPath);
+          res.writeHead(200, {
+            'Content-Type': 'image/png',
+            'Content-Length': imgBuffer.length,
+            'Cache-Control': 'public, max-age=86400'
+          });
+          return res.end(imgBuffer);
+        }
       }
 
       // 1. Health / Status check
