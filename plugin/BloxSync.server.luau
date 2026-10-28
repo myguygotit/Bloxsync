@@ -372,7 +372,7 @@ local function collectLightingAndWorld()
         FogEnd = Lighting.FogEnd,
         ExposureCompensation = Lighting.ExposureCompensation,
         GeographicLatitude = Lighting.GeographicLatitude,
-        Technology = tostring(Lighting.Technology.Name),
+        Technology = "ShadowMap",
         Effects = {}
     }
 
