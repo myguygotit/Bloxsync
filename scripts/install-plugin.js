@@ -38,6 +38,12 @@ function installPlugin() {
 
   // 1. Generate BloxSync.rbxmx (Roblox XML Model plugin)
   const rbxmxContent = generateRbxmxXml(luaSource, 'BloxSync');
+  
+  // Save directly in the project plugin/ folder
+  const repoRbxmxPath = path.resolve(__dirname, '../plugin/BloxSync.rbxmx');
+  fs.writeFileSync(repoRbxmxPath, rbxmxContent, 'utf8');
+
+  // Save to Roblox Studio Plugins folder
   const targetRbxmxPath = path.join(pluginsDir, 'BloxSync.rbxmx');
   fs.writeFileSync(targetRbxmxPath, rbxmxContent, 'utf8');
 
