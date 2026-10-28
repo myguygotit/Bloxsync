@@ -164,7 +164,13 @@ class MapManager {
   }
 
   getActiveMap() {
-    return this.activeMap;
+    if (this.activeMap) return this.activeMap;
+    const reg = this.getRegistry();
+    if (reg.activePlaceId && reg.maps[reg.activePlaceId]) {
+      this.activeMap = reg.maps[reg.activePlaceId];
+      return this.activeMap;
+    }
+    return null;
   }
 
   getAllMaps() {

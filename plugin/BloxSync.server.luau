@@ -714,6 +714,145 @@ local function resolveOrCreateInstance(pathArray, className, runContext)
     return target
 end
 
+local function findInstanceByPath(pathArray)
+    if not pathArray or #pathArray == 0 then return nil end
+
+    local rootName = pathArray[1]
+    local current = nil
+
+    if rootName == "Workspace" then current = Workspace
+    elseif rootName == "ReplicatedStorage" then current = game:GetService("ReplicatedStorage")
+    elseif rootName == "ServerScriptService" then current = game:GetService("ServerScriptService")
+    elseif rootName == "ServerStorage" then current = game:GetService("ServerStorage")
+    elseif rootName == "StarterGui" then current = StarterGui
+    elseif rootName == "StarterPack" then current = game:GetService("StarterPack")
+    elseif rootName == "Lighting" then current = Lighting
+    elseif rootName == "StarterPlayer" then
+        current = game:GetService("StarterPlayer")
+    else
+        current = Workspace:FindFirstChild(rootName)
+    end
+
+    if not current then return nil end
+
+    for i = 2, #pathArray do
+        current = current:FindFirstChild(pathArray[i])
+        if not current then return nil end
+    end
+
+    return current
+end
+
+local function getInstancePath(inst)
+    local segments = {}
+    local curr = inst
+    while curr and curr ~= game do
+        table.insert(segments, 1, curr.Name)
+        curr = curr.Parent
+    end
+    return segments
+end
+
+-- Studio -> IDE Realtime Listeners
+local trackedSources = {}
+
+local function hookScript(s)
+    if not s:IsA("LuaSourceContainer") then return end
+    if trackedSources[s] then return end
+    trackedSources[s] = true
+
+    s:GetPropertyChangedSignal("Source"):Connect(function()
+        if isSyncing or not isConnected or not liveSyncEnabled then return end
+        task.wait(0.3)
+        if isSyncing or not isConnected then return end
+        local path = getInstancePath(s)
+        if #path > 1 then
+            local runCtx = s:IsA("Script") and tostring(s.RunContext) or nil
+            if runCtx == "Enum.RunContext.Server" then runCtx = "Server"
+            elseif runCtx == "Enum.RunContext.Client" then runCtx = "Client"
+            elseif runCtx == "Enum.RunContext.Plugin" then runCtx = "Plugin"
+            else runCtx = "Legacy" end
+
+            apiRequest("/api/update-script", "POST", {
+                placeId = game.PlaceId,
+                path = path,
+                className = s.ClassName,
+                runContext = runCtx,
+                source = s.Source
+            })
+            print("[BloxSync] Synced script edit to IDE: " .. table.concat(path, "."))
+        end
+    end)
+end
+
+local function hookContainer(container)
+    container.DescendantAdded:Connect(function(inst)
+        if inst:IsA("LuaSourceContainer") then
+            hookScript(inst)
+            if not isSyncing and isConnected and liveSyncEnabled then
+                task.wait(0.3)
+                if inst.Parent then
+                    local path = getInstancePath(inst)
+                    if #path > 1 then
+                        apiRequest("/api/update-script", "POST", {
+                            placeId = game.PlaceId,
+                            path = path,
+                            className = inst.ClassName,
+                            source = inst.Source
+                        })
+                        print("[BloxSync] Added new script to IDE: " .. table.concat(path, "."))
+                    end
+                end
+            end
+        end
+    end)
+
+    container.DescendantRemoving:Connect(function(inst)
+        if isSyncing or not isConnected or not liveSyncEnabled then return end
+        if not (inst:IsA("LuaSourceContainer") or inst:IsA("ScreenGui") or inst:IsA("Model") or inst:IsA("Folder")) then
+            return
+        end
+
+        local path = getInstancePath(inst)
+        local className = inst.ClassName
+
+        task.defer(function()
+            -- Confirm the instance was truly deleted from the DataModel (Parent == nil)
+            if inst.Parent == nil and #path > 1 then
+                apiRequest("/api/delete-instance", "POST", {
+                    placeId = game.PlaceId,
+                    path = path,
+                    className = className
+                })
+                print("[BloxSync] Deleted in IDE: " .. table.concat(path, "."))
+                ui.logLabel.Text = "Deleted: " .. tostring(path[#path])
+            end
+        end)
+    end)
+
+    for _, desc in ipairs(container:GetDescendants()) do
+        if desc:IsA("LuaSourceContainer") then
+            hookScript(desc)
+        end
+    end
+end
+
+local function initStudioListeners()
+    local services = {
+        Workspace,
+        game:GetService("ReplicatedStorage"),
+        game:GetService("ServerScriptService"),
+        game:GetService("ServerStorage"),
+        StarterGui,
+        game:GetService("StarterPack"),
+        game:GetService("StarterPlayer")
+    }
+
+    for _, svc in ipairs(services) do
+        pcall(function() hookContainer(svc) end)
+    end
+end
+
 -- Long Poll Loop
 local function startLiveSyncLoop()
     task.spawn(function()
@@ -723,21 +862,38 @@ local function startLiveSyncLoop()
                 if success and result and result.events and #result.events > 0 then
                     for _, ev in ipairs(result.events) do
                         if ev.type == "update" and ev.path and ev.source then
+                            isSyncing = true
                             local inst = resolveOrCreateInstance(ev.path, ev.className, ev.runContext)
                             if inst and inst:IsA("LuaSourceContainer") then
                                 inst.Source = ev.source
                                 print("[BloxSync] Updated script: " .. table.concat(ev.path, "."))
                                 ui.logLabel.Text = "Updated: " .. tostring(ev.path[#ev.path])
                             end
+                            task.defer(function() isSyncing = false end)
+                        elseif ev.type == "delete" and ev.path then
+                            local inst = findInstanceByPath(ev.path)
+                            if inst then
+                                isSyncing = true
+                                pcall(function() inst:Destroy() end)
+                                task.defer(function() isSyncing = false end)
+                                print("[BloxSync] Deleted in Studio from IDE: " .. table.concat(ev.path, "."))
+                                ui.logLabel.Text = "Deleted: " .. tostring(ev.path[#ev.path])
+                            end
                         elseif ev.type == "gui_update" and ev.guiTree then
+                            isSyncing = true
                             applyGuiTree(StarterGui, ev.guiTree)
+                            task.defer(function() isSyncing = false end)
                             print("[BloxSync] Updated GUI: " .. tostring(ev.guiTree.Name))
                             ui.logLabel.Text = "Updated GUI: " .. tostring(ev.guiTree.Name)
                         elseif ev.type == "lighting_update" and ev.lightingData then
+                            isSyncing = true
                             applyLightingUpdate(ev.lightingData)
+                            task.defer(function() isSyncing = false end)
                             ui.logLabel.Text = "Updated Lighting"
                         elseif ev.type == "game_settings_update" and ev.settingsData then
+                            isSyncing = true
                             applyWorldSettings(ev.settingsData)
+                            task.defer(function() isSyncing = false end)
                             ui.logLabel.Text = "Updated Game Settings"
                         end
                     end
@@ -780,6 +936,7 @@ task.defer(function()
     task.wait(0.5)
     performHandshake()
     startLiveSyncLoop()
+    initStudioListeners()
 
     -- Auto-reconnect loop
     task.spawn(function()

@@ -352,6 +352,100 @@ class SyncEngine {
       runContext: parsed.runContext
     };
   }
+
+  /**
+   * Deletes a script, folder, model, or GUI file in the IDE when deleted in Studio.
+   */
+  deleteInstanceFromIDE(mapDir, pathArray) {
+    if (!mapDir || !pathArray || !Array.isArray(pathArray) || pathArray.length === 0) {
+      return { success: false, reason: 'Invalid arguments' };
+    }
+
+    const pathSegments = pathArray.map(seg => sanitizeName(seg));
+    const instanceName = pathSegments[pathSegments.length - 1];
+    const parentSegments = pathSegments.slice(0, pathSegments.length - 1);
+    const parentDir = path.join(mapDir, ...parentSegments);
+
+    let deleted = false;
+    const deletedPaths = [];
+
+    // 1. Check possible script extensions
+    const scriptExtensions = [
+      '.server.luau',
+      '.client.luau',
+      '.luau',
+      '.plugin.luau',
+      '.server.lua',
+      '.client.lua',
+      '.lua'
+    ];
+
+    for (const ext of scriptExtensions) {
+      const candidate = path.join(parentDir, `${instanceName}${ext}`);
+      if (fs.existsSync(candidate)) {
+        try {
+          fs.unlinkSync(candidate);
+          deleted = true;
+          deletedPaths.push(candidate);
+          console.log(`[SyncEngine] Deleted script file: ${candidate}`);
+        } catch (e) {
+          console.warn(`[SyncEngine] Could not delete ${candidate}:`, e.message);
+        }
+      }
+    }
+
+    // 2. Check folder candidate (e.g. init script folder, GUI folder, or Model folder)
+    const folderCandidate = path.join(parentDir, instanceName);
+    if (fs.existsSync(folderCandidate)) {
+      try {
+        const stat = fs.statSync(folderCandidate);
+        if (stat.isDirectory()) {
+          fs.rmSync(folderCandidate, { recursive: true, force: true });
+          deleted = true;
+          deletedPaths.push(folderCandidate);
+          console.log(`[SyncEngine] Deleted folder: ${folderCandidate}`);
+        }
+      } catch (e) {
+        console.warn(`[SyncEngine] Could not delete folder ${folderCandidate}:`, e.message);
+      }
+    }
+
+    return { success: deleted, deletedPaths };
+  }
+
+  /**
+   * Updates or creates a single script file in the IDE when edited in Studio.
+   */
+  updateScriptFromStudio(mapDir, item) {
+    if (!item.path || !Array.isArray(item.path) || item.path.length === 0) {
+      return { success: false, reason: 'Invalid script path' };
+    }
+
+    const pathSegments = item.path.map(seg => sanitizeName(seg));
+    const scriptName = pathSegments[pathSegments.length - 1];
+    const parentSegments = pathSegments.slice(0, pathSegments.length - 1);
+    const parentDir = path.join(mapDir, ...parentSegments);
+    ensureDirSync(parentDir);
+
+    const ext = getScriptExtension(item.className, item.runContext);
+    let targetFilePath;
+
+    // Check if it already exists as an init folder
+    const scriptFolder = path.join(parentDir, scriptName);
+    if (fs.existsSync(scriptFolder) && fs.statSync(scriptFolder).isDirectory()) {
+      let initName = 'init.server.luau';
+      if (item.className === 'ModuleScript') initName = 'init.luau';
+      else if (item.className === 'LocalScript' || item.runContext === 'Client') initName = 'init.client.luau';
+      else if (item.runContext === 'Plugin') initName = 'init.plugin.luau';
+      targetFilePath = path.join(scriptFolder, initName);
+    } else {
+      targetFilePath = path.join(parentDir, `${scriptName}${ext}`);
+    }
+
+    fs.writeFileSync(targetFilePath, item.source || '', 'utf8');
+    console.log(`[SyncEngine] Updated script in IDE from Studio: ${targetFilePath}`);
+    return { success: true, filePath: targetFilePath };
+  }
 }
 
 module.exports = new SyncEngine();

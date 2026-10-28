@@ -259,6 +259,46 @@ function createServer() {
         });
       }
 
+      // 3.1 Delete instance in IDE when deleted in Studio
+      if (pathname === '/api/delete-instance' && method === 'POST') {
+        const body = await readRequestBody(req);
+        if (!body.path || !Array.isArray(body.path) || body.path.length === 0) {
+          return sendJson(res, 400, { error: 'Missing path array in delete-instance payload' });
+        }
+
+        const activeMap = mapManager.getActiveMap();
+        const mapDir = activeMap ? activeMap.dir : config.getMapsDir();
+        const resolved = mapManager.resolveMap(body.map || { placeId: body.placeId || (activeMap && activeMap.placeId) });
+        const targetDir = resolved.mapDir || mapDir;
+
+        const result = syncEngine.deleteInstanceFromIDE(targetDir, body.path);
+        return sendJson(res, 200, {
+          success: result.success,
+          path: body.path,
+          deletedPaths: result.deletedPaths
+        });
+      }
+
+      // 3.2 Update script in IDE when edited in Studio
+      if (pathname === '/api/update-script' && method === 'POST') {
+        const body = await readRequestBody(req);
+        if (!body.path || !Array.isArray(body.path) || body.path.length === 0) {
+          return sendJson(res, 400, { error: 'Missing path array in update-script payload' });
+        }
+
+        const activeMap = mapManager.getActiveMap();
+        const mapDir = activeMap ? activeMap.dir : config.getMapsDir();
+        const resolved = mapManager.resolveMap(body.map || { placeId: body.placeId || (activeMap && activeMap.placeId) });
+        const targetDir = resolved.mapDir || mapDir;
+
+        const result = syncEngine.updateScriptFromStudio(targetDir, body);
+        return sendJson(res, 200, {
+          success: result.success,
+          path: body.path,
+          filePath: result.filePath
+        });
+      }
+
       // 4. Poll for IDE changes
       if (pathname === '/api/poll-changes' && method === 'GET') {
         const timeoutMs = parseInt(searchParams.get('timeout') || '10000', 10);
