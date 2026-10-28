@@ -1,14 +1,20 @@
 const path = require('path');
 const fs = require('fs');
-const { MAPS_DIR, REGISTRY_FILE } = require('./config');
+const config = require('./config');
 const { sanitizeName, ensureDirSync, readJsonSync, writeJsonSync } = require('./utils');
 
 class MapManager {
   constructor() {
-    this.mapsDir = MAPS_DIR;
-    this.registryFile = REGISTRY_FILE;
     this.activeMap = null;
     this.init();
+  }
+
+  get mapsDir() {
+    return config.getMapsDir();
+  }
+
+  get registryFile() {
+    return config.getRegistryFile();
   }
 
   init() {
@@ -23,6 +29,7 @@ class MapManager {
   }
 
   getRegistry() {
+    this.init();
     return readJsonSync(this.registryFile, {
       version: 1,
       activePlaceId: null,
@@ -31,14 +38,15 @@ class MapManager {
   }
 
   saveRegistry(registry) {
+    this.init();
     writeJsonSync(this.registryFile, registry);
   }
 
   /**
    * Resolves or creates a dedicated workspace directory for the incoming Roblox Studio map.
-   * Guarantees that different maps never overwrite or cross-contaminate each other.
    */
   resolveMap(mapData) {
+    this.init();
     const registry = this.getRegistry();
     const rawPlaceId = mapData.placeId != null ? String(mapData.placeId) : '0';
     const placeName = (mapData.placeName && mapData.placeName.trim()) || 'Roblox_Place';
@@ -49,13 +57,11 @@ class MapManager {
     let isNewMap = false;
 
     if (mapRecord) {
-      // Existing map detected
       const mapFolderPath = path.join(this.mapsDir, mapRecord.folderName);
       if (!fs.existsSync(mapFolderPath)) {
         ensureDirSync(path.join(mapFolderPath, 'src'));
       }
       
-      // Update metadata if place name or version evolved
       mapRecord.lastDetectedAt = new Date().toISOString();
       if (placeName && placeName !== 'Roblox_Place' && mapRecord.placeName !== placeName) {
         mapRecord.placeName = placeName;
@@ -69,9 +75,8 @@ class MapManager {
       this.saveRegistry(registry);
 
       console.log(`[MapManager] Recognized map: "${mapRecord.placeName}" (PlaceId: ${rawPlaceId})`);
-      console.log(`[MapManager] Directory: maps/${mapRecord.folderName}`);
+      console.log(`[MapManager] Directory: ${path.join(this.mapsDir, mapRecord.folderName)}`);
     } else {
-      // Brand new map detected! Create isolated folder
       isNewMap = true;
       const cleanName = sanitizeName(placeName);
       let folderName = rawPlaceId !== '0' ? `${cleanName}__${rawPlaceId}` : `${cleanName}__local_${Date.now()}`;
@@ -116,7 +121,7 @@ class MapManager {
       this.activeMap = mapRecord;
 
       console.log(`[MapManager] New map detected: "${placeName}" (PlaceId: ${rawPlaceId})`);
-      console.log(`[MapManager] Assigned directory: maps/${folderName}`);
+      console.log(`[MapManager] Assigned directory: ${path.join(this.mapsDir, folderName)}`);
     }
 
     return {
@@ -127,10 +132,8 @@ class MapManager {
     };
   }
 
-  /**
-   * Log a sync session in the map's validation history.
-   */
   recordSyncHistory(placeId, summary) {
+    this.init();
     const registry = this.getRegistry();
     const idKey = String(placeId);
     const mapRecord = registry.maps[idKey];
@@ -150,13 +153,11 @@ class MapManager {
     if (!Array.isArray(mapRecord.history)) {
       mapRecord.history = [];
     }
-    // Keep up to 100 history events
     mapRecord.history.unshift(historyEntry);
     if (mapRecord.history.length > 100) {
       mapRecord.history.pop();
     }
 
-    // Write to map_info.json inside map folder
     const mapInfoPath = path.join(this.mapsDir, mapRecord.folderName, 'map_info.json');
     writeJsonSync(mapInfoPath, mapRecord);
 

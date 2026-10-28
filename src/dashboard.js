@@ -307,6 +307,12 @@ function getDashboardHtml() {
       <h2>Model Location & Duplicate Filter Settings</h2>
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
         <div>
+          <div class="form-group">
+            <label class="form-label">Maps Storage Directory</label>
+            <input type="text" class="form-input" id="inputMapsDir" value="./maps">
+            <div class="form-hint">Directory where map folders are created (relative or absolute path).</div>
+          </div>
+
           <label class="form-check">
             <input type="checkbox" id="checkImportModels" checked>
             <span><strong>Import Model Folders</strong> (Create directories for Workspace models)</span>
@@ -374,6 +380,7 @@ function getDashboardHtml() {
       try {
         const res = await fetch('/api/settings');
         const settings = await res.json();
+        document.getElementById('inputMapsDir').value = settings.mapsDir || './maps';
         document.getElementById('checkImportModels').checked = !!settings.importModels;
         document.getElementById('checkImportLocations').checked = !!settings.importModelLocations;
         document.getElementById('checkGroupDuplicates').checked = !!settings.groupDuplicates;
@@ -391,6 +398,7 @@ function getDashboardHtml() {
         .filter(Boolean);
 
       const payload = {
+        mapsDir: document.getElementById('inputMapsDir').value.trim() || './maps',
         importModels: document.getElementById('checkImportModels').checked,
         importModelLocations: document.getElementById('checkImportLocations').checked,
         groupDuplicates: document.getElementById('checkGroupDuplicates').checked,
@@ -407,6 +415,7 @@ function getDashboardHtml() {
         const data = await res.json();
         if (data.success) {
           showToast('Settings saved.');
+          refreshData();
         }
       } catch (err) {
         showToast('Failed to save settings.');

@@ -2,7 +2,8 @@ const http = require('http');
 const url = require('url');
 const path = require('path');
 const { exec } = require('child_process');
-const { PORT, HOST, AUTO_FETCH_ON_STARTUP, getSettings, updateSettings } = require('./config');
+const config = require('./config');
+const { PORT, HOST, AUTO_FETCH_ON_STARTUP, getSettings, updateSettings } = config;
 const mapManager = require('./mapManager');
 const syncEngine = require('./syncEngine');
 const fileWatcher = require('./fileWatcher');
@@ -76,6 +77,8 @@ function createServer() {
           server: 'BloxSync',
           version: '1.0.0',
           status: 'online',
+          rootDir: config.getRootDir(),
+          mapsDir: config.getMapsDir(),
           settings: getSettings(),
           activeMap: activeMap ? {
             placeId: activeMap.placeId,
@@ -90,13 +93,22 @@ function createServer() {
 
       // 1.1 Settings Endpoints
       if (pathname === '/api/settings' && method === 'GET') {
-        return sendJson(res, 200, getSettings());
+        return sendJson(res, 200, {
+          ...getSettings(),
+          currentMapsDir: config.getMapsDir(),
+          currentRootDir: config.getRootDir()
+        });
       }
 
       if (pathname === '/api/settings' && method === 'POST') {
         const body = await readRequestBody(req);
         const updated = updateSettings(body);
-        return sendJson(res, 200, { success: true, settings: updated });
+        mapManager.init();
+        return sendJson(res, 200, {
+          success: true,
+          settings: updated,
+          currentMapsDir: config.getMapsDir()
+        });
       }
 
       // 2. Handshake from Studio
@@ -114,11 +126,12 @@ function createServer() {
           isNewMap: resolved.isNewMap,
           map: resolved.mapRecord,
           folderPath: resolved.mapRecord.folderName,
+          mapsDir: config.getMapsDir(),
           settings: getSettings(),
           autoFetch: AUTO_FETCH_ON_STARTUP,
           message: resolved.isNewMap
-            ? `New map registered! Workspace isolated to maps/${resolved.mapRecord.folderName}`
-            : `Connected to existing map: maps/${resolved.mapRecord.folderName}`
+            ? `New map registered! Workspace isolated to ${resolved.mapRecord.folderName}`
+            : `Connected to existing map: ${resolved.mapRecord.folderName}`
         });
       }
 
@@ -129,10 +142,12 @@ function createServer() {
         
         const importResult = syncEngine.importDataFromStudio(resolved.srcDir, {
           scripts: body.scripts || [],
-          models: body.models || []
+          models: body.models || [],
+          guis: body.guis || [],
+          lighting: body.lighting || null,
+          worldSettings: body.worldSettings || null
         });
 
-        // Store duplicate warnings inside map metadata
         resolved.mapRecord.duplicateWarnings = importResult.duplicateWarnings;
 
         mapManager.recordSyncHistory(resolved.mapRecord.placeId, {
@@ -142,13 +157,14 @@ function createServer() {
             imported: importResult.importedCount,
             modified: importResult.modifiedCount,
             models: importResult.importedModelsCount,
+            guis: importResult.importedGuisCount,
             duplicates: importResult.duplicateWarnings.length
           }
         });
 
         fileWatcher.setWatchTarget(resolved.srcDir);
 
-        console.log(`[SyncEngine] Synced ${importResult.totalProcessed} scripts, ${importResult.importedModelsCount} models into maps/${resolved.mapRecord.folderName}`);
+        console.log(`[SyncEngine] Synced ${importResult.totalProcessed} scripts, ${importResult.importedModelsCount} models into ${resolved.mapRecord.folderName}`);
 
         return sendJson(res, 200, {
           success: true,
@@ -189,6 +205,7 @@ function createServer() {
       // 6. List all maps
       if (pathname === '/api/maps' && method === 'GET') {
         return sendJson(res, 200, {
+          mapsDir: config.getMapsDir(),
           activePlaceId: mapManager.getRegistry().activePlaceId,
           maps: mapManager.getAllMaps()
         });
@@ -250,6 +267,7 @@ function startServer(port = PORT, host = HOST) {
     server.listen(port, host, () => {
       console.log(`-----------------------------------------------------------`);
       console.log(`BloxSync Server running at http://${host}:${port}`);
+      console.log(`Maps Directory: ${config.getMapsDir()}`);
       console.log(`Web Dashboard: http://${host}:${port}`);
       console.log(`Roblox Studio Plugin installed & up to date.`);
       console.log(`-----------------------------------------------------------`);
