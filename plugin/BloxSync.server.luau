@@ -188,7 +188,7 @@ local function createUI()
     local logLabel = Instance.new("TextLabel")
     logLabel.Name = "LogLabel"
     logLabel.Text = "Ready"
-    logLabel.Font = Enum.Font.GothamItalic
+    logLabel.Font = Enum.Font.Gotham
     logLabel.TextSize = 10
     logLabel.TextColor3 = Color3.fromRGB(150, 155, 170)
     logLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -750,21 +750,26 @@ end
 
 -- Handshake
 local function performHandshake()
-    ui.logLabel.Text = "Connecting..."
     local meta = getPlaceMetadata()
-    ui.mapTitle.Text = "Map: " .. meta.placeName
-    ui.mapPlaceId.Text = "Place ID: " .. tostring(meta.placeId)
+    if meta and meta.placeName then
+        ui.mapTitle.Text = "Map: " .. tostring(meta.placeName)
+    end
+    if meta and meta.placeId then
+        ui.mapPlaceId.Text = "Place ID: " .. tostring(meta.placeId)
+    end
 
     local success, result = apiRequest("/api/handshake", "POST", meta)
     if success and result and result.status == "connected" then
         activeMapInfo = result.map
         if result.settings then serverSettings = result.settings end
-        updateUIStatus(true, "Folder: maps/" .. result.folderPath, "Connected to BloxSync!")
+        updateUIStatus(true, "Folder: maps/" .. tostring(result.folderPath), "Connected to BloxSync!")
         if autoFetchOnStart and result.autoFetch then
             task.defer(function() fetchAllToIDE("auto_fetch_on_startup") end)
         end
+        return true
     else
-        updateUIStatus(false, "Run `Start-BloxSync.bat`", "Server offline")
+        updateUIStatus(false, "Waiting for BloxSync...", "Connecting...")
+        return false
     end
 end
 
@@ -772,6 +777,17 @@ ui.fetchBtn.MouseButton1Click:Connect(function() fetchAllToIDE("manual_fetch") e
 ui.reconnectBtn.MouseButton1Click:Connect(function() performHandshake() end)
 
 task.defer(function()
+    task.wait(0.5)
     performHandshake()
     startLiveSyncLoop()
+
+    -- Auto-reconnect loop
+    task.spawn(function()
+        while true do
+            task.wait(3)
+            if not isConnected then
+                performHandshake()
+            end
+        end
+    end)
 end)

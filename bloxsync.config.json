@@ -1,0 +1,16 @@
+{
+  "mapsDir": "E:\\Code\\Roblox",
+  "importModels": true,
+  "importModelLocations": true,
+  "duplicateThreshold": 5,
+  "ignoredModelNames": [
+    "Tree",
+    "Rock",
+    "Grass",
+    "TerrainMesh",
+    "Fence"
+  ],
+  "groupDuplicates": true,
+  "autoFetchOnStartup": true,
+  "liveSync": true
+}
