@@ -1,215 +1,206 @@
 function getDashboardHtml() {
   return `<!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <meta charset="utf-8">
   <title>BloxSync - Studio & IDE Bridge</title>
   <style>
-    :root {
-      --bg: #0b0d14;
-      --card-bg: #141721;
-      --card-border: #222634;
-      --card-hover: #1a1e2b;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --accent-glow: rgba(59, 130, 246, 0.25);
-      --success: #10b981;
-      --warning: #f59e0b;
-      --danger: #ef4444;
-      --text: #f8fafc;
-      --text-muted: #94a3b8;
-      --text-dim: #64748b;
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: var(--font);
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-      padding: 24px;
+    html, body {
+      background-color: #0c0e14;
+      color: #e2e8f0;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      margin: 0;
+      padding: 0;
       user-select: none;
+      -webkit-user-select: none;
     }
-    .container {
-      max-width: 1020px;
+    * {
+      box-sizing: border-box;
+    }
+    .app-wrapper {
+      max-width: 980px;
       margin: 0 auto;
+      padding: 24px 20px;
     }
-    header {
+
+    /* Header */
+    .top-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
       padding-bottom: 20px;
-      border-bottom: 1px solid var(--card-border);
+      border-bottom: 1px solid #1e2433;
       margin-bottom: 24px;
     }
-    .logo-group {
+    .brand {
       display: flex;
       align-items: center;
       gap: 12px;
     }
-    .logo-badge {
-      width: 38px;
-      height: 38px;
-      background: linear-gradient(135deg, #1e293b, #0f172a);
-      border: 1px solid #334155;
-      border-radius: 9px;
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      background: #1e293b;
+      border: 1px solid #3b82f6;
+      border-radius: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 14px;
-      font-weight: 800;
-      color: #60a5fa;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      box-shadow: 0 0 12px rgba(59, 130, 246, 0.3);
     }
-    h1 {
-      font-size: 22px;
+    .brand-icon svg {
+      width: 22px;
+      height: 22px;
+      fill: #38bdf8;
+    }
+    .brand-title {
+      font-size: 20px;
       font-weight: 700;
-      letter-spacing: -0.4px;
       color: #ffffff;
+      letter-spacing: -0.3px;
     }
-    .subtitle {
-      font-size: 13px;
-      color: var(--text-muted);
+    .brand-desc {
+      font-size: 12px;
+      color: #94a3b8;
     }
-    .status-badge {
-      display: inline-flex;
+    .status-capsule {
+      display: flex;
       align-items: center;
       gap: 8px;
       padding: 6px 14px;
+      background: #141824;
+      border: 1px solid #242c3d;
       border-radius: 20px;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
-      background: #141721;
-      border: 1px solid var(--card-border);
+      color: #34d399;
     }
-    .dot {
+    .status-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--danger);
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
     }
-    .dot.online {
-      background: var(--success);
-      box-shadow: 0 0 8px var(--success);
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      margin-bottom: 20px;
-    }
-    @media (max-width: 820px) {
-      .grid { grid-template-columns: 1fr; }
-    }
+
+    /* Cards */
     .card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
+      background-color: #141722;
+      border: 1px solid #202636;
       border-radius: 12px;
-      padding: 20px;
+      padding: 22px;
       margin-bottom: 20px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
     }
-    .card h2 {
-      font-size: 13px;
+    .card-header {
+      font-size: 12px;
       font-weight: 700;
-      color: var(--text-muted);
-      margin-bottom: 16px;
+      color: #64748b;
       text-transform: uppercase;
-      letter-spacing: 0.6px;
+      letter-spacing: 0.8px;
+      margin-bottom: 14px;
     }
-    .stat-row {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 10px;
-      font-size: 14px;
+
+    /* Active Map Hero */
+    .hero-card {
+      background: linear-gradient(135deg, #151a28 0%, #111520 100%);
+      border: 1px solid #28334a;
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 20px;
+      position: relative;
     }
-    .stat-label { color: var(--text-muted); }
-    .stat-val { font-weight: 600; font-family: ui-monospace, monospace; color: #f1f5f9; }
-    .map-title {
-      font-size: 18px;
+    .hero-title {
+      font-size: 20px;
       font-weight: 700;
       color: #38bdf8;
-      margin-bottom: 8px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      margin-bottom: 12px;
     }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 18px;
+      font-size: 13px;
+    }
+    .meta-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #0d1017;
+      border: 1px solid #1f2738;
+      padding: 4px 10px;
+      border-radius: 6px;
+    }
+    .meta-label {
+      color: #64748b;
+    }
+    .meta-val {
+      color: #f1f5f9;
+      font-family: monospace;
+      font-weight: 600;
+    }
+
+    /* Buttons */
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      padding: 9px 15px;
+      gap: 8px;
+      padding: 9px 16px;
       font-size: 13px;
       font-weight: 600;
       border-radius: 7px;
       border: none;
       cursor: pointer;
-      background: var(--accent);
-      color: white;
-      transition: all 0.15s ease;
-      text-decoration: none;
+      background-color: #2563eb;
+      color: #ffffff;
+      outline: none;
+      transition: background 0.15s ease;
     }
     .btn:hover {
-      background: var(--accent-hover);
-      box-shadow: 0 0 12px var(--accent-glow);
+      background-color: #1d4ed8;
     }
-    .btn:active { transform: translateY(1px); }
     .btn-secondary {
-      background: #1e2433;
+      background-color: #1e2433;
+      border: 1px solid #2d364a;
       color: #e2e8f0;
-      border: 1px solid #2d3548;
     }
     .btn-secondary:hover {
-      background: #272f42;
-      box-shadow: none;
+      background-color: #283042;
     }
-    .btn-warning {
-      background: #d97706;
-      color: white;
-    }
-    .button-group {
+    .btn-group {
       display: flex;
       gap: 10px;
-      margin-top: 16px;
       flex-wrap: wrap;
     }
-    .input-row {
+
+    /* Forms */
+    .form-row {
       display: flex;
-      gap: 8px;
-    }
-    .form-group {
-      margin-bottom: 14px;
-    }
-    .form-label {
-      display: block;
-      font-size: 13px;
-      font-weight: 600;
-      color: #e2e8f0;
-      margin-bottom: 6px;
-    }
-    .form-hint {
-      font-size: 12px;
-      color: var(--text-dim);
-      margin-top: 4px;
+      gap: 10px;
+      margin-bottom: 8px;
     }
     .form-input {
       flex: 1;
-      background: #0b0d14;
-      border: 1px solid #2d3548;
+      background-color: #0b0d14;
+      border: 1px solid #273042;
       border-radius: 7px;
       padding: 9px 12px;
-      color: white;
+      color: #ffffff;
       font-size: 13px;
       outline: none;
-      transition: border-color 0.15s;
     }
     .form-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 8px var(--accent-glow);
+      border-color: #3b82f6;
     }
-    .form-check {
+    .form-tip {
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .check-label {
       display: flex;
       align-items: center;
       gap: 10px;
@@ -218,169 +209,177 @@ function getDashboardHtml() {
       font-size: 13px;
       color: #cbd5e1;
     }
-    .form-check input {
-      accent-color: var(--accent);
+    .check-label input {
       width: 16px;
       height: 16px;
+      accent-color: #2563eb;
+    }
+
+    /* Two-column layout */
+    .two-col {
+      display: flex;
+      gap: 20px;
+    }
+    .col {
+      flex: 1;
+    }
+    @media (max-width: 768px) {
+      .two-col { flex-direction: column; }
+    }
+
+    /* Table */
+    .table-box {
+      overflow-x: auto;
     }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 14px;
+      font-size: 13px;
       text-align: left;
     }
     th {
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--card-border);
-      color: var(--text-muted);
-      font-weight: 600;
-      font-size: 12px;
+      padding: 10px 12px;
+      border-bottom: 1px solid #202636;
+      color: #64748b;
+      font-size: 11px;
+      font-weight: 700;
       text-transform: uppercase;
+      letter-spacing: 0.5px;
     }
     td {
-      padding: 12px 14px;
-      border-bottom: 1px solid #1a1e2b;
+      padding: 12px;
+      border-bottom: 1px solid #181d2a;
+      color: #cbd5e1;
     }
-    tr:last-child td { border-bottom: none; }
-    .history-tag {
-      background: #0b0d14;
-      border: 1px solid #242938;
-      padding: 3px 8px;
-      border-radius: 5px;
-      font-size: 12px;
+    tr:last-child td {
+      border-bottom: none;
+    }
+    .tag {
+      background: #0d1017;
+      border: 1px solid #202738;
+      padding: 2px 8px;
+      border-radius: 4px;
       font-family: monospace;
       color: #60a5fa;
-    }
-    .folder-path {
       font-size: 12px;
-      font-family: monospace;
-      color: #a5b4fc;
     }
-    .toast {
+
+    /* Toast */
+    .toast-msg {
       position: fixed;
       bottom: 24px;
       right: 24px;
-      background: #141721;
-      border: 1px solid var(--accent);
-      color: white;
+      background: #141824;
+      border: 1px solid #3b82f6;
+      color: #ffffff;
       padding: 12px 20px;
       border-radius: 8px;
       font-size: 13px;
       display: none;
-      box-shadow: 0 6px 20px rgba(0,0,0,0.6);
-      z-index: 1000;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+      z-index: 999;
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <div class="logo-group">
-        <div class="logo-badge">BS</div>
+  <div class="app-wrapper">
+    <!-- Top Bar -->
+    <div class="top-bar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+          </svg>
+        </div>
         <div>
-          <h1>BloxSync</h1>
-          <p class="subtitle">Roblox Studio & IDE Bridge</p>
+          <div class="brand-title">BloxSync</div>
+          <div class="brand-desc">Roblox Studio Synchronization Bridge</div>
         </div>
       </div>
-      <div class="status-badge">
-        <div class="dot online" id="statusDot"></div>
-        <span id="statusText">Active</span>
-      </div>
-    </header>
-
-    <div class="grid">
-      <!-- Active Map Card -->
-      <div class="card">
-        <h2>Active Map</h2>
-        <div id="activeMapContainer">
-          <div class="map-title" id="activeMapTitle">Waiting for Roblox Studio...</div>
-          <div class="stat-row">
-            <span class="stat-label">Place ID</span>
-            <span class="stat-val" id="activePlaceId">-</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Folder</span>
-            <span class="stat-val" id="activeFolder">-</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Last Synced</span>
-            <span class="stat-val" id="activeLastSynced">Never</span>
-          </div>
-          <div class="button-group">
-            <button class="btn" onclick="openActiveFolder()">Open Map Folder</button>
-            <button class="btn btn-secondary" onclick="openMapsRoot()">View All Maps</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Quick Actions -->
-      <div class="card">
-        <h2>Quick Actions</h2>
-        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
-          BloxSync synchronizes your Luau code, declarative GUIs, and model coordinates in real time.
-        </p>
-        <div class="button-group">
-          <button class="btn btn-secondary" onclick="reinstallPlugin()">Reinstall Studio Plugin</button>
-          <button class="btn btn-secondary" onclick="refreshData()">Refresh Status</button>
-        </div>
-        <div style="margin-top: 18px; padding: 12px; background: #0b0d14; border-radius: 8px; border-left: 3px solid var(--accent); font-size: 12px; color: #94a3b8;">
-          Open any place in Roblox Studio to start auto-synchronization.
-        </div>
+      <div class="status-capsule">
+        <div class="status-dot"></div>
+        <span id="txtStatus">Ready</span>
       </div>
     </div>
 
-    <!-- Storage Location & Settings -->
+    <!-- Active Map Hero Card -->
+    <div class="hero-card">
+      <div class="card-header">Current Active Place</div>
+      <div class="hero-title" id="lblPlaceName">Waiting for Roblox Studio...</div>
+      
+      <div class="hero-meta">
+        <div class="meta-item">
+          <span class="meta-label">Place ID:</span>
+          <span class="meta-val" id="lblPlaceId">-</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Folder:</span>
+          <span class="meta-val" id="lblFolderName">-</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Last Synced:</span>
+          <span class="meta-val" id="lblLastSynced">Never</span>
+        </div>
+      </div>
+
+      <div class="btn-group">
+        <button class="btn" onclick="openActiveFolder()">Open Map Folder</button>
+        <button class="btn btn-secondary" onclick="openMapsRoot()">View All Maps</button>
+        <button class="btn btn-secondary" onclick="reinstallPlugin()">Reinstall Studio Plugin</button>
+      </div>
+    </div>
+
+    <!-- Storage Directory & Settings -->
     <div class="card">
-      <h2>Storage Location & Settings</h2>
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
-        <div>
-          <div class="form-group">
-            <label class="form-label">Maps Storage Directory</label>
-            <div class="input-row">
-              <input type="text" class="form-input" id="inputMapsDir" value="./maps">
-              <button class="btn btn-secondary" style="white-space:nowrap;" onclick="browseFolder()">Browse...</button>
+      <div class="card-header">Storage Directory & Configuration</div>
+      
+      <div class="two-col">
+        <div class="col">
+          <div style="margin-bottom: 14px;">
+            <div style="font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #f1f5f9;">Maps Output Directory</div>
+            <div class="form-row">
+              <input type="text" class="form-input" id="txtMapsDir" value="./maps">
+              <button class="btn btn-secondary" onclick="browseFolder()">Browse...</button>
             </div>
-            <div class="form-hint" style="margin-top:6px;">
-              Active: <code id="activeMapsDirDisplay" style="color:#93c5fd; font-family:monospace;">...</code>
-            </div>
+            <div class="form-tip">Active target: <span id="lblActiveMapsDir" style="color: #60a5fa; font-family: monospace;">...</span></div>
           </div>
 
-          <label class="form-check">
-            <input type="checkbox" id="checkImportModels" checked>
-            <span><strong>Import Model Folders</strong> (Workspace hierarchy)</span>
+          <label class="check-label">
+            <input type="checkbox" id="chkModels" checked>
+            <span>Import 3D Model folders in Workspace</span>
           </label>
-          <label class="form-check">
-            <input type="checkbox" id="checkImportLocations" checked>
-            <span><strong>Import Spatial Locations</strong> (Save <code>model.json</code> with CFrame)</span>
+          <label class="check-label">
+            <input type="checkbox" id="chkLocations" checked>
+            <span>Save Spatial Coordinates (<code>model.json</code> with CFrame)</span>
           </label>
-          <label class="form-check">
-            <input type="checkbox" id="checkGroupDuplicates" checked>
-            <span><strong>Group Duplicates</strong> into <code>_duplicates_catalog.json</code></span>
+          <label class="check-label">
+            <input type="checkbox" id="chkDuplicates" checked>
+            <span>Group Duplicates into <code>_duplicates_catalog.json</code></span>
           </label>
         </div>
 
-        <div>
-          <div class="form-group">
-            <label class="form-label">Duplicate Model Threshold</label>
-            <input type="number" class="form-input" id="inputThreshold" value="5" min="2" max="1000">
-            <div class="form-hint">Number of duplicates before grouping occurs.</div>
+        <div class="col">
+          <div style="margin-bottom: 12px;">
+            <div style="font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #f1f5f9;">Duplicate Model Threshold</div>
+            <input type="number" class="form-input" id="numThreshold" value="5" min="2" max="1000">
+            <div class="form-tip">Count before duplicate models are grouped.</div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label">Ignored Model Names</label>
-            <input type="text" class="form-input" id="inputIgnoredNames" value="Tree, Rock, Grass, TerrainMesh, Fence">
-            <div class="form-hint">Comma-separated model names to group.</div>
+          <div style="margin-bottom: 16px;">
+            <div style="font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #f1f5f9;">Ignored Model Names</div>
+            <input type="text" class="form-input" id="txtIgnoredNames" value="Tree, Rock, Grass, TerrainMesh, Fence">
+            <div class="form-tip">Comma-separated names to group into catalog.</div>
           </div>
 
-          <button class="btn" style="margin-top: 6px;" onclick="saveSettings()">Save Settings</button>
+          <button class="btn" onclick="saveSettings()">Save Configuration</button>
         </div>
       </div>
     </div>
 
     <!-- Registered Maps Table -->
     <div class="card">
-      <h2>Registered Maps</h2>
-      <div style="overflow-x:auto;">
+      <div class="card-header">Registered Places History</div>
+      <div class="table-box">
         <table>
           <thead>
             <tr>
@@ -391,144 +390,143 @@ function getDashboardHtml() {
               <th>Action</th>
             </tr>
           </thead>
-          <tbody id="mapsTableBody">
-            <tr><td colspan="5" style="text-align:center; color: var(--text-muted); padding: 20px;">Loading maps...</td></tr>
+          <tbody id="tblMapsBody">
+            <tr><td colspan="5" style="text-align:center; padding: 20px; color: #64748b;">Loading registered maps...</td></tr>
           </tbody>
         </table>
       </div>
     </div>
   </div>
 
-  <div class="toast" id="toastMsg"></div>
+  <div class="toast-msg" id="toast"></div>
 
   <script>
-    function showToast(msg) {
-      const t = document.getElementById('toastMsg');
+    function notify(msg) {
+      var t = document.getElementById('toast');
       t.innerText = msg;
       t.style.display = 'block';
-      setTimeout(() => { t.style.display = 'none'; }, 3000);
+      setTimeout(function() { t.style.display = 'none'; }, 3000);
     }
 
-    async function browseFolder() {
-      showToast('Opening folder browser...');
-      try {
-        const res = await fetch('/api/browse-folder', { method: 'POST' });
-        const data = await res.json();
-        if (data.success && data.selectedPath) {
-          document.getElementById('inputMapsDir').value = data.selectedPath;
-          document.getElementById('activeMapsDirDisplay').innerText = data.selectedPath;
-          showToast('Updated storage location.');
-          refreshData();
-        } else if (data.cancelled) {
-          showToast('Folder selection cancelled.');
-        }
-      } catch (e) {
-        showToast('Could not open folder picker.');
-      }
+    function browseFolder() {
+      notify('Opening folder browser...');
+      fetch('/api/browse-folder', { method: 'POST' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (data.success && data.selectedPath) {
+            document.getElementById('txtMapsDir').value = data.selectedPath;
+            document.getElementById('lblActiveMapsDir').innerText = data.selectedPath;
+            notify('Storage location updated.');
+            refreshData();
+          } else if (data.cancelled) {
+            notify('Folder selection cancelled.');
+          }
+        })
+        .catch(function() {
+          notify('Could not open folder picker.');
+        });
     }
 
-    async function loadSettings() {
-      try {
-        const res = await fetch('/api/settings');
-        const settings = await res.json();
-        document.getElementById('inputMapsDir').value = settings.mapsDir || './maps';
-        document.getElementById('activeMapsDirDisplay').innerText = settings.currentMapsDir || settings.mapsDir || './maps';
-        document.getElementById('checkImportModels').checked = !!settings.importModels;
-        document.getElementById('checkImportLocations').checked = !!settings.importModelLocations;
-        document.getElementById('checkGroupDuplicates').checked = !!settings.groupDuplicates;
-        document.getElementById('inputThreshold').value = settings.duplicateThreshold || 5;
-        document.getElementById('inputIgnoredNames').value = (settings.ignoredModelNames || []).join(', ');
-      } catch (err) {
-        console.error('Failed to load settings', err);
-      }
+    function loadSettings() {
+      fetch('/api/settings')
+        .then(function(r) { return r.json(); })
+        .then(function(s) {
+          document.getElementById('txtMapsDir').value = s.mapsDir || './maps';
+          document.getElementById('lblActiveMapsDir').innerText = s.currentMapsDir || s.mapsDir || './maps';
+          document.getElementById('chkModels').checked = !!s.importModels;
+          document.getElementById('chkLocations').checked = !!s.importModelLocations;
+          document.getElementById('chkDuplicates').checked = !!s.groupDuplicates;
+          document.getElementById('numThreshold').value = s.duplicateThreshold || 5;
+          document.getElementById('txtIgnoredNames').value = (s.ignoredModelNames || []).join(', ');
+        });
     }
 
-    async function saveSettings() {
-      const ignoredArr = document.getElementById('inputIgnoredNames').value
+    function saveSettings() {
+      var ignored = document.getElementById('txtIgnoredNames').value
         .split(',')
-        .map(s => s.trim())
+        .map(function(s) { return s.trim(); })
         .filter(Boolean);
 
-      const payload = {
-        mapsDir: document.getElementById('inputMapsDir').value.trim() || './maps',
-        importModels: document.getElementById('checkImportModels').checked,
-        importModelLocations: document.getElementById('checkImportLocations').checked,
-        groupDuplicates: document.getElementById('checkGroupDuplicates').checked,
-        duplicateThreshold: parseInt(document.getElementById('inputThreshold').value, 10) || 5,
-        ignoredModelNames: ignoredArr
+      var payload = {
+        mapsDir: document.getElementById('txtMapsDir').value.trim() || './maps',
+        importModels: document.getElementById('chkModels').checked,
+        importModelLocations: document.getElementById('chkLocations').checked,
+        groupDuplicates: document.getElementById('chkDuplicates').checked,
+        duplicateThreshold: parseInt(document.getElementById('numThreshold').value, 10) || 5,
+        ignoredModelNames: ignored
       };
 
-      try {
-        const res = await fetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
+      fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
         if (data.success) {
-          document.getElementById('activeMapsDirDisplay').innerText = data.currentMapsDir || payload.mapsDir;
-          showToast('Settings saved.');
+          document.getElementById('lblActiveMapsDir').innerText = data.currentMapsDir || payload.mapsDir;
+          notify('Settings saved successfully.');
           refreshData();
         }
-      } catch (err) {
-        showToast('Failed to save settings.');
-      }
+      })
+      .catch(function() {
+        notify('Failed to save settings.');
+      });
     }
 
-    async function refreshData() {
-      try {
-        const res = await fetch('/api/status');
-        const data = await res.json();
-        
-        if (data.mapsDir) {
-          document.getElementById('activeMapsDirDisplay').innerText = data.mapsDir;
-        }
+    function refreshData() {
+      fetch('/api/status')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (data.mapsDir) {
+            document.getElementById('lblActiveMapsDir').innerText = data.mapsDir;
+          }
+          var active = data.activeMap;
+          if (active) {
+            document.getElementById('lblPlaceName').innerText = active.placeName || 'Unnamed Place';
+            document.getElementById('lblPlaceId').innerText = active.placeId;
+            document.getElementById('lblFolderName').innerText = active.folderName;
+            document.getElementById('lblLastSynced').innerText = active.lastSyncedAt ? new Date(active.lastSyncedAt).toLocaleTimeString() : 'Never';
+            document.getElementById('txtStatus').innerText = 'Connected';
+          } else {
+            document.getElementById('lblPlaceName').innerText = 'Waiting for Roblox Studio...';
+            document.getElementById('lblPlaceId').innerText = '-';
+            document.getElementById('lblFolderName').innerText = '-';
+            document.getElementById('lblLastSynced').innerText = 'Never';
+            document.getElementById('txtStatus').innerText = 'Ready';
+          }
+        })
+        .catch(function() {
+          document.getElementById('txtStatus').innerText = 'Offline';
+        });
 
-        const active = data.activeMap;
-        if (active) {
-          document.getElementById('activeMapTitle').innerText = active.placeName || 'Unnamed Place';
-          document.getElementById('activePlaceId').innerText = active.placeId;
-          document.getElementById('activeFolder').innerText = active.folderName;
-          document.getElementById('activeLastSynced').innerText = active.lastSyncedAt ? new Date(active.lastSyncedAt).toLocaleTimeString() : 'Never';
-        } else {
-          document.getElementById('activeMapTitle').innerText = 'Waiting for Roblox Studio...';
-          document.getElementById('activePlaceId').innerText = '-';
-          document.getElementById('activeFolder').innerText = '-';
-          document.getElementById('activeLastSynced').innerText = 'Never';
-        }
-
-        const mapsRes = await fetch('/api/maps');
-        const mapsData = await mapsRes.json();
-        renderMaps(mapsData.maps || {});
-      } catch (err) {
-        document.getElementById('statusDot').className = 'dot';
-        document.getElementById('statusText').innerText = 'Offline';
-      }
+      fetch('/api/maps')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          renderMaps(data.maps || {});
+        });
     }
 
     function renderMaps(maps) {
-      const tbody = document.getElementById('mapsTableBody');
-      const keys = Object.keys(maps);
+      var tbody = document.getElementById('tblMapsBody');
+      var keys = Object.keys(maps);
       if (keys.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color: var(--text-muted); padding: 24px;">No maps detected yet. Open a place in Roblox Studio.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px; color: #64748b;">No maps detected yet. Open a place in Roblox Studio.</td></tr>';
         return;
       }
 
-      let html = '';
-      for (const id of keys) {
-        const m = maps[id];
-        const lastSync = m.lastSyncedAt ? new Date(m.lastSyncedAt).toLocaleString() : 'Never';
-        html += \`
-          <tr>
-            <td><strong>\${escapeHtml(m.placeName)}</strong></td>
-            <td><span class="history-tag">\${m.placeId}</span></td>
-            <td><code class="folder-path">\${escapeHtml(m.folderName)}</code></td>
-            <td style="font-size:12px; color:var(--text-muted);">\${lastSync}</td>
-            <td>
-              <button class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="openFolderByName('\${escapeHtml(m.folderName)}')">Open</button>
-            </td>
-          </tr>
-        \`;
+      var html = '';
+      for (var i = 0; i < keys.length; i++) {
+        var id = keys[i];
+        var m = maps[id];
+        var lastSync = m.lastSyncedAt ? new Date(m.lastSyncedAt).toLocaleString() : 'Never';
+        html += '<tr>' +
+          '<td><strong style="color:#ffffff;">' + escapeHtml(m.placeName) + '</strong></td>' +
+          '<td><span class="tag">' + m.placeId + '</span></td>' +
+          '<td><code style="color:#a5b4fc; font-family:monospace;">' + escapeHtml(m.folderName) + '</code></td>' +
+          '<td style="color:#94a3b8; font-size:12px;">' + lastSync + '</td>' +
+          '<td><button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="openFolderByName(\\'' + escapeHtml(m.folderName) + '\\')">Open</button></td>' +
+        '</tr>';
       }
       tbody.innerHTML = html;
     }
@@ -538,63 +536,52 @@ function getDashboardHtml() {
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    async function openActiveFolder() {
-      try {
-        const res = await fetch('/api/open-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
-        const data = await res.json();
-        if (data.success) {
-          showToast('Folder opened in Explorer.');
-        } else {
-          showToast('Could not open folder.');
-        }
-      } catch (e) {
-        showToast('Error opening folder.');
-      }
+    function openActiveFolder() {
+      fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        if (d.success) notify('Folder opened in Explorer.');
+        else notify('Could not open folder.');
+      })
+      .catch(function() { notify('Error opening folder.'); });
     }
 
-    async function openFolderByName(name) {
-      try {
-        const res = await fetch('/api/open-folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ folderName: name })
-        });
-        const data = await res.json();
-        if (data.success) {
-          showToast('Opened folder in Explorer.');
-        } else {
-          showToast('Could not open folder.');
-        }
-      } catch (e) {
-        showToast('Error opening folder.');
-      }
+    function openFolderByName(name) {
+      fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderName: name })
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        if (d.success) notify('Opened ' + name);
+        else notify('Could not open folder.');
+      })
+      .catch(function() { notify('Error opening folder.'); });
     }
 
-    async function openMapsRoot() {
-      try {
-        await fetch('/api/open-folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isRoot: true })
-        });
-        showToast('Opened maps directory.');
-      } catch (e) {
-        showToast('Error opening directory.');
-      }
+    function openMapsRoot() {
+      fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isRoot: true })
+      })
+      .then(function() { notify('Opened maps directory.'); })
+      .catch(function() { notify('Error opening directory.'); });
     }
 
-    async function reinstallPlugin() {
-      try {
-        const res = await fetch('/api/install-plugin', { method: 'POST' });
-        const data = await res.json();
-        if (data.success) {
-          showToast('Plugin installed successfully.');
-        } else {
-          showToast('Plugin install failed.');
-        }
-      } catch (e) {
-        showToast('Error installing plugin.');
-      }
+    function reinstallPlugin() {
+      fetch('/api/install-plugin', { method: 'POST' })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d.success) notify('Plugin installed successfully.');
+          else notify('Plugin install failed.');
+        })
+        .catch(function() { notify('Error installing plugin.'); });
     }
 
     loadSettings();
