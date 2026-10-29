@@ -105,6 +105,8 @@ namespace BloxSync
         public bool IsPrimary { get; set; }
         public int CornerRadius { get; set; }
         bool _hovered, _pressed;
+        float _hoverProgress; // 0.0 to 1.0
+        Timer _animTimer;
 
         public ModernButton(string text, bool primary = false, int radius = 6)
         {
@@ -118,10 +120,28 @@ namespace BloxSync
             DoubleBuffered = true;
             SetStyle(ControlStyles.Selectable, false);
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+
+            _hoverProgress = 0f;
+            _animTimer = new Timer { Interval = 16 };
+            _animTimer.Tick += (s, e) =>
+            {
+                float target = _hovered ? 1f : 0f;
+                float step = 0.22f;
+                if (Math.Abs(_hoverProgress - target) <= step)
+                {
+                    _hoverProgress = target;
+                    _animTimer.Stop();
+                }
+                else
+                {
+                    _hoverProgress += (_hoverProgress < target) ? step : -step;
+                }
+                Invalidate();
+            };
         }
 
-        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; _animTimer.Start(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; _animTimer.Start(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
 
@@ -141,29 +161,66 @@ namespace BloxSync
 
             if (IsPrimary)
             {
-                if (_pressed) fill = Theme.RedPressed;
-                else if (_hovered) fill = Theme.RedHover;
-                else fill = Theme.RedPrimary;
-                border = _hovered ? Color.FromArgb(248, 113, 113) : Theme.RedPrimary;
+                if (_pressed)
+                {
+                    fill = Theme.RedPressed;
+                    border = Theme.RedHover;
+                }
+                else
+                {
+                    int red = (int)(220 + (239 - 220) * _hoverProgress);
+                    int green = (int)(38 + (68 - 38) * _hoverProgress);
+                    int blue = (int)(38 + (68 - 38) * _hoverProgress);
+                    fill = Color.FromArgb(red, green, blue);
+
+                    int br = (int)(220 + (248 - 220) * _hoverProgress);
+                    int bg = (int)(38 + (113 - 38) * _hoverProgress);
+                    int bb = (int)(38 + (113 - 38) * _hoverProgress);
+                    border = Color.FromArgb(br, bg, bb);
+                }
             }
             else
             {
-                if (_pressed) fill = Theme.CardBg;
-                else if (_hovered) fill = Theme.GhostHover;
-                else fill = Theme.GhostBg;
-                border = _hovered ? Color.FromArgb(70, 85, 120) : Theme.GhostBorder;
+                if (_pressed)
+                {
+                    fill = Theme.CardBg;
+                    border = Theme.GhostBorder;
+                }
+                else
+                {
+                    int red = (int)(26 + (35 - 26) * _hoverProgress);
+                    int green = (int)(33 + (45 - 33) * _hoverProgress);
+                    int blue = (int)(49 + (68 - 49) * _hoverProgress);
+                    fill = Color.FromArgb(red, green, blue);
+
+                    int br = (int)(43 + (70 - 43) * _hoverProgress);
+                    int bg = (int)(53 + (85 - 53) * _hoverProgress);
+                    int bb = (int)(78 + (120 - 78) * _hoverProgress);
+                    border = Color.FromArgb(br, bg, bb);
+                }
             }
 
             using (var path = Theme.GetRoundedPath(r, CornerRadius))
             {
                 using (var brush = new SolidBrush(fill))
                     e.Graphics.FillPath(brush, path);
-                using (var pen = new Pen(border, 1f))
+                using (var pen = new Pen(border, 1.2f))
                     e.Graphics.DrawPath(pen, path);
             }
 
             TextRenderer.DrawText(e.Graphics, Text, Font, r, Theme.TextPri,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _animTimer != null)
+            {
+                _animTimer.Stop();
+                _animTimer.Dispose();
+                _animTimer = null;
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -171,6 +228,8 @@ namespace BloxSync
     {
         public bool IsActive { get; set; }
         bool _hovered;
+        float _hoverProgress;
+        Timer _animTimer;
 
         public NavButton(string text)
         {
@@ -183,10 +242,28 @@ namespace BloxSync
             DoubleBuffered = true;
             SetStyle(ControlStyles.Selectable, false);
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+
+            _hoverProgress = 0f;
+            _animTimer = new Timer { Interval = 16 };
+            _animTimer.Tick += (s, e) =>
+            {
+                float target = _hovered ? 1f : 0f;
+                float step = 0.2f;
+                if (Math.Abs(_hoverProgress - target) <= step)
+                {
+                    _hoverProgress = target;
+                    _animTimer.Stop();
+                }
+                else
+                {
+                    _hoverProgress += (_hoverProgress < target) ? step : -step;
+                }
+                Invalidate();
+            };
         }
 
-        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; _animTimer.Start(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _animTimer.Start(); base.OnMouseLeave(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -208,34 +285,94 @@ namespace BloxSync
                 using (var brush = new SolidBrush(Theme.RedPrimary))
                     e.Graphics.FillPath(brush, barPath);
             }
-            else if (_hovered)
+            else if (_hoverProgress > 0.01f)
             {
+                int alpha = (int)(255 * _hoverProgress);
                 using (var path = Theme.GetRoundedPath(r, 6))
-                using (var brush = new SolidBrush(Color.FromArgb(22, 27, 40)))
+                using (var brush = new SolidBrush(Color.FromArgb(alpha, 22, 27, 40)))
                     e.Graphics.FillPath(brush, path);
             }
 
             int dotY = Height / 2 - 3;
-            Color dotColor = IsActive ? Theme.RedPrimary : (_hovered ? Theme.TextSec : Theme.TextMuted);
+            Color dotColor;
+            if (IsActive)
+            {
+                dotColor = Theme.RedPrimary;
+            }
+            else
+            {
+                int dr = (int)(80 + (148 - 80) * _hoverProgress);
+                int dg = (int)(95 + (163 - 95) * _hoverProgress);
+                int db = (int)(120 + (184 - 120) * _hoverProgress);
+                dotColor = Color.FromArgb(dr, dg, db);
+            }
+
             using (var brush = new SolidBrush(dotColor))
                 e.Graphics.FillEllipse(brush, 18, dotY, 6, 6);
 
-            Color textCol = IsActive ? Theme.TextPri : (_hovered ? Theme.TextPri : Theme.TextSec);
+            Color textCol;
+            if (IsActive)
+            {
+                textCol = Theme.TextPri;
+            }
+            else
+            {
+                int tr = (int)(148 + (248 - 148) * _hoverProgress);
+                int tg = (int)(163 + (250 - 163) * _hoverProgress);
+                int tb = (int)(184 + (252 - 184) * _hoverProgress);
+                textCol = Color.FromArgb(tr, tg, tb);
+            }
+
             var textRect = new Rectangle(34, 0, Width - 42, Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, textRect, textCol,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _animTimer != null)
+            {
+                _animTimer.Stop();
+                _animTimer.Dispose();
+                _animTimer = null;
+            }
+            base.Dispose(disposing);
         }
     }
 
     class StatusBeacon : Control
     {
-        public bool IsOnline { get; set; }
+        public bool IsOnline
+        {
+            get { return _isOnline; }
+            set
+            {
+                if (_isOnline != value)
+                {
+                    _isOnline = value;
+                    Invalidate();
+                }
+            }
+        }
+        bool _isOnline;
+        float _pulsePhase;
+        Timer _pulseTimer;
 
         public StatusBeacon()
         {
-            Size = new Size(24, 24);
+            Size = new Size(26, 26);
             DoubleBuffered = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+
+            _pulsePhase = 0f;
+            _pulseTimer = new Timer { Interval = 35 };
+            _pulseTimer.Tick += (s, e) =>
+            {
+                _pulsePhase += 0.04f;
+                if (_pulsePhase > 1f) _pulsePhase = 0f;
+                Invalidate();
+            };
+            _pulseTimer.Start();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -247,28 +384,52 @@ namespace BloxSync
                     e.Graphics.FillRectangle(bg, ClientRectangle);
             }
 
-            int cx = Width / 2;
-            int cy = Height / 2;
+            float cx = Width / 2f;
+            float cy = Height / 2f;
 
-            if (IsOnline)
+            if (_isOnline)
             {
+                // Expanding radar pulse wave
+                float waveRadius = 4f + 8f * _pulsePhase;
+                int waveAlpha = (int)(110f * (1f - _pulsePhase));
+                using (var wavePen = new Pen(Color.FromArgb(waveAlpha, 16, 185, 129), 1.6f))
+                {
+                    e.Graphics.DrawEllipse(wavePen, cx - waveRadius, cy - waveRadius, waveRadius * 2f, waveRadius * 2f);
+                }
+
+                // Ambient glow
                 using (var halo = new SolidBrush(Color.FromArgb(40, 16, 185, 129)))
-                    e.Graphics.FillEllipse(halo, cx - 10, cy - 10, 20, 20);
+                    e.Graphics.FillEllipse(halo, cx - 8f, cy - 8f, 16f, 16f);
 
-                using (var mid = new SolidBrush(Color.FromArgb(80, 16, 185, 129)))
-                    e.Graphics.FillEllipse(mid, cx - 7, cy - 7, 14, 14);
-
+                // Core solid green dot
                 using (var core = new SolidBrush(Theme.GreenDot))
-                    e.Graphics.FillEllipse(core, cx - 4, cy - 4, 8, 8);
+                    e.Graphics.FillEllipse(core, cx - 4f, cy - 4f, 8f, 8f);
+
+                // Specular highlight on core
+                using (var spec = new SolidBrush(Color.FromArgb(220, 255, 255, 255)))
+                    e.Graphics.FillEllipse(spec, cx - 1.5f, cy - 2.5f, 3f, 3f);
             }
             else
             {
-                using (var halo = new SolidBrush(Color.FromArgb(30, 245, 158, 11)))
-                    e.Graphics.FillEllipse(halo, cx - 10, cy - 10, 20, 20);
+                // Amber pulsating slow breathe
+                float breatheRadius = 4f + 3f * (float)Math.Sin(_pulsePhase * Math.PI);
+                using (var halo = new SolidBrush(Color.FromArgb(35, 245, 158, 11)))
+                    e.Graphics.FillEllipse(halo, cx - breatheRadius, cy - breatheRadius, breatheRadius * 2f, breatheRadius * 2f);
 
                 using (var core = new SolidBrush(Theme.AmberDot))
-                    e.Graphics.FillEllipse(core, cx - 4, cy - 4, 8, 8);
+                    e.Graphics.FillEllipse(core, cx - 4f, cy - 4f, 8f, 8f);
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _pulseTimer != null)
+            {
+                _pulseTimer.Stop();
+                _pulseTimer.Dispose();
+                _pulseTimer = null;
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -402,6 +563,131 @@ namespace BloxSync
         }
     }
 
+    class ModernToggleSwitch : Control
+    {
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked != value)
+                {
+                    _checked = value;
+                    _animTimer.Start();
+                    Invalidate();
+                    if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+                }
+            }
+        }
+        bool _checked;
+        bool _hovered;
+
+        public event EventHandler CheckedChanged;
+
+        float _animProgress;
+        Timer _animTimer;
+
+        public ModernToggleSwitch(string text)
+        {
+            Text = text;
+            Height = 28;
+            Cursor = Cursors.Hand;
+            DoubleBuffered = true;
+            Font = new Font("Segoe UI", 9f);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+
+            _animProgress = 0f;
+            _animTimer = new Timer { Interval = 15 };
+            _animTimer.Tick += (s, e) =>
+            {
+                float target = _checked ? 1f : 0f;
+                float step = 0.2f;
+                if (Math.Abs(_animProgress - target) <= step)
+                {
+                    _animProgress = target;
+                    _animTimer.Stop();
+                }
+                else
+                {
+                    _animProgress += (_animProgress < target) ? step : -step;
+                }
+                Invalidate();
+            };
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e) { Checked = !Checked; base.OnClick(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            if (Parent != null)
+            {
+                using (var bg = new SolidBrush(Parent.BackColor))
+                    e.Graphics.FillRectangle(bg, ClientRectangle);
+            }
+
+            int switchWidth = 38;
+            int switchHeight = 20;
+            int switchY = (Height - switchHeight) / 2;
+            var trackRect = new Rectangle(0, switchY, switchWidth, switchHeight);
+
+            int r = (int)(26 + (220 - 26) * _animProgress);
+            int g = (int)(33 + (38 - 33) * _animProgress);
+            int b = (int)(49 + (38 - 49) * _animProgress);
+            Color trackBg = Color.FromArgb(r, g, b);
+
+            int br = (int)(45 + (248 - 45) * _animProgress);
+            int bgCol = (int)(55 + (113 - 55) * _animProgress);
+            int bb = (int)(80 + (113 - 80) * _animProgress);
+            Color trackBorder = _hovered ? Color.FromArgb(Math.Min(255, br + 25), Math.Min(255, bgCol + 25), Math.Min(255, bb + 25)) : Color.FromArgb(br, bgCol, bb);
+
+            using (var path = Theme.GetRoundedPath(trackRect, switchHeight / 2))
+            {
+                using (var brush = new SolidBrush(trackBg))
+                    e.Graphics.FillPath(brush, path);
+                using (var pen = new Pen(trackBorder, 1.2f))
+                    e.Graphics.DrawPath(pen, path);
+            }
+
+            int knobDiameter = 14;
+            int knobY = switchY + (switchHeight - knobDiameter) / 2;
+            float knobMinX = 3f;
+            float knobMaxX = switchWidth - knobDiameter - 3f;
+            float knobX = knobMinX + (knobMaxX - knobMinX) * _animProgress;
+
+            var knobRect = new RectangleF(knobX, knobY, knobDiameter, knobDiameter);
+
+            using (var shadowBrush = new SolidBrush(Color.FromArgb(40, 0, 0, 0)))
+                e.Graphics.FillEllipse(shadowBrush, knobX, knobY + 1f, knobDiameter, knobDiameter);
+
+            using (var knobBrush = new SolidBrush(Color.FromArgb(248, 250, 252)))
+                e.Graphics.FillEllipse(knobBrush, knobRect);
+
+            int textLeft = switchWidth + 12;
+            int textWidth = Width - textLeft;
+            var textRect = new Rectangle(textLeft, 0, textWidth, Height);
+            Color textCol = _hovered ? Theme.TextPri : (_checked ? Theme.TextPri : Theme.TextSec);
+
+            TextRenderer.DrawText(e.Graphics, Text, Font, textRect, textCol,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _animTimer != null)
+            {
+                _animTimer.Stop();
+                _animTimer.Dispose();
+                _animTimer = null;
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     class ModernRadioButton : Control
     {
         public bool Checked
@@ -496,7 +782,7 @@ namespace BloxSync
         public CloseChoice Choice { get; private set; }
         public bool DontAskAgain { get { return _chkDontAsk.Checked; } }
 
-        ModernCheckBox _chkDontAsk;
+        ModernToggleSwitch _chkDontAsk;
 
         public CloseConfirmDialog()
         {
@@ -553,10 +839,11 @@ namespace BloxSync
                 Size = new Size(490, 86)
             };
 
-            _chkDontAsk = new ModernCheckBox("Don't ask again (remember my choice)")
+            _chkDontAsk = new ModernToggleSwitch("Don't ask again (remember my choice)")
             {
-                Location = new Point(24, 146),
-                Width = 400
+                Location = new Point(24, 144),
+                Width = 420,
+                Height = 28
             };
 
             var pnlButtons = new Panel
@@ -622,15 +909,19 @@ namespace BloxSync
         StatusBeacon _statusBeacon;
         Panel  _sbDot;
         ModernInput _txtMapsDir, _txtIgnored, _txtThreshold;
-        ModernCheckBox _chkModels, _chkLocations, _chkDups;
+        ModernToggleSwitch _chkModels, _chkLocations, _chkDups;
         ModernRadioButton _radCloseAsk, _radCloseMin, _radCloseExit;
-        ModernCheckBox _chkDontAskClose;
+        ModernToggleSwitch _chkDontAskClose;
         Panel  _tabDash, _tabSettings, _tabMaps;
         NavButton _btnNavDash, _btnNavSettings, _btnNavMaps;
         Panel  _mapsListPanel;
         Timer  _pollTimer;
         ListBox _activityListBox;
         List<string> _feedLines = new List<string>();
+
+        int _tabAnimProgress;
+        Timer _tabAnimTimer;
+        Panel _currentAnimTab;
 
         string _serverUrl = "http://127.0.0.1:38888";
         string _lastPlaceId = null;
@@ -1044,9 +1335,9 @@ namespace BloxSync
             var lblOptSec = new Label { Text = "SYNCHRONIZATION OPTIONS", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
 
-            _chkModels    = new ModernCheckBox("Import 3D Model folders in Workspace") { Left = 18, Top = 38, Width = 380, Checked = true };
-            _chkLocations = new ModernCheckBox("Save Spatial Coordinates (model.json with CFrame)") { Left = 18, Top = 72, Width = 420, Checked = true };
-            _chkDups      = new ModernCheckBox("Group duplicate models into _duplicates_catalog.json") { Left = 18, Top = 106, Width = 440, Checked = true };
+            _chkModels    = new ModernToggleSwitch("Import 3D Model folders in Workspace") { Left = 18, Top = 38, Width = 440, Checked = true };
+            _chkLocations = new ModernToggleSwitch("Save Spatial Coordinates (model.json with CFrame)") { Left = 18, Top = 78, Width = 440, Checked = true };
+            _chkDups      = new ModernToggleSwitch("Group duplicate models into _duplicates_catalog.json") { Left = 18, Top = 118, Width = 440, Checked = true };
 
             var lblThresh = new Label { Text = "Duplicate Model Threshold", ForeColor = Theme.TextSec, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Left = 500, Top = 38, AutoSize = true };
@@ -1083,7 +1374,7 @@ namespace BloxSync
             _radCloseMin = new ModernRadioButton("Minimize to system tray (keep Roblox Studio live sync active in background)") { Left = 18, Top = 84, Width = 560 };
             _radCloseExit = new ModernRadioButton("Fully close application (stop synchronization server and exit)") { Left = 18, Top = 110, Width = 520 };
 
-            _chkDontAskClose = new ModernCheckBox("Don't ask confirmation when closing (remember my choice)") { Left = 18, Top = 138, Width = 460, Checked = false };
+            _chkDontAskClose = new ModernToggleSwitch("Don't ask confirmation when closing (remember my choice)") { Left = 18, Top = 144, Width = 500, Checked = false };
 
             _radCloseAsk.CheckedChanged += (s, e) => {
                 if (_radCloseAsk.Checked) _chkDontAskClose.Checked = false;
@@ -1204,6 +1495,39 @@ namespace BloxSync
 
             if (idx == 1) LoadSettings();
             if (idx == 2) RefreshMaps();
+
+            // Smooth entrance glide animation
+            _currentAnimTab = idx == 0 ? _tabDash : (idx == 1 ? _tabSettings : _tabMaps);
+            StartTabEntranceAnim(_currentAnimTab);
+        }
+
+        void StartTabEntranceAnim(Panel targetTab)
+        {
+            if (targetTab == null) return;
+            if (_tabAnimTimer == null)
+            {
+                _tabAnimTimer = new Timer { Interval = 16 };
+                _tabAnimTimer.Tick += (s, e) =>
+                {
+                    _tabAnimProgress++;
+                    if (_tabAnimProgress >= 4 || _currentAnimTab == null)
+                    {
+                        _tabAnimTimer.Stop();
+                        if (_currentAnimTab != null)
+                            _currentAnimTab.Padding = new Padding(28, 22, 28, 24);
+                    }
+                    else
+                    {
+                        int[] offsets = { 12, 7, 3, 0 };
+                        int offset = offsets[Math.Min(_tabAnimProgress, offsets.Length - 1)];
+                        _currentAnimTab.Padding = new Padding(28, 22 + offset, 28, 24);
+                    }
+                };
+            }
+            _tabAnimProgress = 0;
+            targetTab.Padding = new Padding(28, 34, 28, 24);
+            _tabAnimTimer.Stop();
+            _tabAnimTimer.Start();
         }
 
         // ── HTTP API ─────────────────────────────────────────────────────────────
@@ -1240,16 +1564,20 @@ namespace BloxSync
             catch { }
         }
 
-        // ── Toast Notification ───────────────────────────────────────────────────
+        // ── Animated Toast Notification ──────────────────────────────────────────
         ModernCard _toastCard;
         Label _toastText;
         Timer _toastTimer;
+        Timer _toastSlideTimer;
+        int _toastTargetTop;
+        int _toastCurrentTop;
+        bool _toastHiding;
 
         void Toast(string msg, bool ok = false)
         {
             if (_toastCard == null)
             {
-                _toastCard = new ModernCard { CornerRadius = 8, Height = 40, Width = 280, Visible = false };
+                _toastCard = new ModernCard { CornerRadius = 8, Height = 42, Width = 280, Visible = false };
                 _toastText = new Label
                 {
                     Dock = DockStyle.Fill,
@@ -1262,17 +1590,60 @@ namespace BloxSync
                 Controls.Add(_toastCard);
                 _toastCard.BringToFront();
 
-                _toastTimer = new Timer { Interval = 3500 };
-                _toastTimer.Tick += (s, e) => { _toastTimer.Stop(); _toastCard.Visible = false; };
+                _toastTimer = new Timer { Interval = 3200 };
+                _toastTimer.Tick += (s, e) =>
+                {
+                    _toastTimer.Stop();
+                    _toastHiding = true;
+                    _toastSlideTimer.Start();
+                };
+
+                _toastSlideTimer = new Timer { Interval = 15 };
+                _toastSlideTimer.Tick += (s, e) =>
+                {
+                    if (_toastHiding)
+                    {
+                        _toastCurrentTop += 6;
+                        _toastCard.Top = _toastCurrentTop;
+                        if (_toastCurrentTop >= Height)
+                        {
+                            _toastSlideTimer.Stop();
+                            _toastCard.Visible = false;
+                        }
+                    }
+                    else
+                    {
+                        if (_toastCurrentTop > _toastTargetTop)
+                        {
+                            int diff = _toastCurrentTop - _toastTargetTop;
+                            int step = Math.Max(2, (int)(diff * 0.35f));
+                            _toastCurrentTop -= step;
+                            _toastCard.Top = _toastCurrentTop;
+                        }
+                        else
+                        {
+                            _toastCurrentTop = _toastTargetTop;
+                            _toastCard.Top = _toastCurrentTop;
+                            _toastSlideTimer.Stop();
+                        }
+                    }
+                };
             }
 
             _toastText.Text = msg;
             _toastText.ForeColor = ok ? Theme.GreenDot : Theme.TextPri;
-            _toastCard.Width = Math.Max(220, TextRenderer.MeasureText(msg, _toastText.Font).Width + 40);
+            _toastCard.Width = Math.Max(240, TextRenderer.MeasureText(msg, _toastText.Font).Width + 44);
             _toastCard.Left = Width - _toastCard.Width - 28;
-            _toastCard.Top = Height - 78;
+            _toastTargetTop = Height - 82;
+            _toastCurrentTop = Height - 30;
+            _toastCard.Top = _toastCurrentTop;
             _toastCard.Visible = true;
+            _toastCard.BringToFront();
+            _toastHiding = false;
+
             _toastTimer.Stop();
+            _toastSlideTimer.Stop();
+            _toastSlideTimer.Start();
             _toastTimer.Start();
         }
 

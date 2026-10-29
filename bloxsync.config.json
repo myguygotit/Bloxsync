@@ -12,5 +12,7 @@
   ],
   "groupDuplicates": true,
   "autoFetchOnStartup": true,
-  "liveSync": true
+  "liveSync": true,
+  "closeAction": "ask",
+  "dontAskCloseAction": false
 }
