@@ -274,6 +274,31 @@ function createServer() {
         });
       }
 
+      // 3.0 Rename instance in IDE when renamed in Studio
+      if (pathname === '/api/rename-instance' && method === 'POST') {
+        const body = await readRequestBody(req);
+        if (!body.oldPath || !body.newPath || !Array.isArray(body.oldPath) || !Array.isArray(body.newPath)) {
+          return sendJson(res, 400, { error: 'Missing oldPath or newPath array in rename-instance payload' });
+        }
+
+        let targetDir = null;
+        if (body.map || body.placeId) {
+          const resolved = mapManager.resolveMap(body.map || { placeId: body.placeId });
+          targetDir = resolved.mapDir;
+        }
+        if (!targetDir) {
+          targetDir = mapManager.getActiveMapDir();
+        }
+
+        const result = syncEngine.renameInstanceInIDE(targetDir, body.oldPath, body.newPath);
+        return sendJson(res, 200, {
+          success: result.success,
+          oldPath: body.oldPath,
+          newPath: body.newPath,
+          renamedPaths: result.renamedPaths
+        });
+      }
+
       // 3.1 Delete instance in IDE when deleted in Studio
       if (pathname === '/api/delete-instance' && method === 'POST') {
         const body = await readRequestBody(req);
@@ -281,10 +306,14 @@ function createServer() {
           return sendJson(res, 400, { error: 'Missing path array in delete-instance payload' });
         }
 
-        const activeMap = mapManager.getActiveMap();
-        const mapDir = activeMap ? activeMap.dir : config.getMapsDir();
-        const resolved = mapManager.resolveMap(body.map || { placeId: body.placeId || (activeMap && activeMap.placeId) });
-        const targetDir = resolved.mapDir || mapDir;
+        let targetDir = null;
+        if (body.map || body.placeId) {
+          const resolved = mapManager.resolveMap(body.map || { placeId: body.placeId });
+          targetDir = resolved.mapDir;
+        }
+        if (!targetDir) {
+          targetDir = mapManager.getActiveMapDir();
+        }
 
         const result = syncEngine.deleteInstanceFromIDE(targetDir, body.path);
         return sendJson(res, 200, {
@@ -301,10 +330,14 @@ function createServer() {
           return sendJson(res, 400, { error: 'Missing path array in update-script payload' });
         }
 
-        const activeMap = mapManager.getActiveMap();
-        const mapDir = activeMap ? activeMap.dir : config.getMapsDir();
-        const resolved = mapManager.resolveMap(body.map || { placeId: body.placeId || (activeMap && activeMap.placeId) });
-        const targetDir = resolved.mapDir || mapDir;
+        let targetDir = null;
+        if (body.map || body.placeId) {
+          const resolved = mapManager.resolveMap(body.map || { placeId: body.placeId });
+          targetDir = resolved.mapDir;
+        }
+        if (!targetDir) {
+          targetDir = mapManager.getActiveMapDir();
+        }
 
         const result = syncEngine.updateScriptFromStudio(targetDir, body);
         return sendJson(res, 200, {

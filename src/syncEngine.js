@@ -354,6 +354,78 @@ class SyncEngine {
   }
 
   /**
+   * Renames or moves a script, model, GUI, or folder in the IDE when renamed in Studio.
+   */
+  renameInstanceInIDE(mapDir, oldPathArray, newPathArray) {
+    if (!mapDir || !oldPathArray || !newPathArray || !Array.isArray(oldPathArray) || !Array.isArray(newPathArray)) {
+      return { success: false, reason: 'Invalid path arguments' };
+    }
+
+    const oldSegments = oldPathArray.map(seg => sanitizeName(seg));
+    const newSegments = newPathArray.map(seg => sanitizeName(seg));
+
+    const oldName = oldSegments[oldSegments.length - 1];
+    const newName = newSegments[newSegments.length - 1];
+
+    const oldParentSegments = oldSegments.slice(0, oldSegments.length - 1);
+    const newParentSegments = newSegments.slice(0, newSegments.length - 1);
+
+    const oldParentDir = path.join(mapDir, ...oldParentSegments);
+    const newParentDir = path.join(mapDir, ...newParentSegments);
+    ensureDirSync(newParentDir);
+
+    let renamed = false;
+    const renamedPaths = [];
+
+    const scriptExtensions = [
+      '.server.luau',
+      '.client.luau',
+      '.luau',
+      '.plugin.luau',
+      '.server.lua',
+      '.client.lua',
+      '.lua'
+    ];
+
+    // 1. Rename any matching script files
+    for (const ext of scriptExtensions) {
+      const oldFile = path.join(oldParentDir, `${oldName}${ext}`);
+      const newFile = path.join(newParentDir, `${newName}${ext}`);
+
+      if (fs.existsSync(oldFile)) {
+        try {
+          fs.renameSync(oldFile, newFile);
+          renamed = true;
+          renamedPaths.push({ from: oldFile, to: newFile });
+          console.log(`[SyncEngine] Renamed script file in IDE: ${oldFile} -> ${newFile}`);
+        } catch (e) {
+          console.warn(`[SyncEngine] Could not rename ${oldFile} to ${newFile}:`, e.message);
+        }
+      }
+    }
+
+    // 2. Rename directory if one exists (folder, init script folder, GUI, or model)
+    const oldFolder = path.join(oldParentDir, oldName);
+    const newFolder = path.join(newParentDir, newName);
+
+    if (fs.existsSync(oldFolder)) {
+      try {
+        const stat = fs.statSync(oldFolder);
+        if (stat.isDirectory()) {
+          fs.renameSync(oldFolder, newFolder);
+          renamed = true;
+          renamedPaths.push({ from: oldFolder, to: newFolder });
+          console.log(`[SyncEngine] Renamed directory in IDE: ${oldFolder} -> ${newFolder}`);
+        }
+      } catch (e) {
+        console.warn(`[SyncEngine] Could not rename folder ${oldFolder} to ${newFolder}:`, e.message);
+      }
+    }
+
+    return { success: renamed, renamedPaths };
+  }
+
+  /**
    * Deletes a script, folder, model, or GUI file in the IDE when deleted in Studio.
    */
   deleteInstanceFromIDE(mapDir, pathArray) {

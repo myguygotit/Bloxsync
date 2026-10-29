@@ -761,6 +761,13 @@ end
 
 -- Studio -> IDE Realtime Listeners
 local trackedSources = {}
+local trackedInstances = {}
+local instancePaths = {}
+setmetatable(instancePaths, { __mode = "k" })
+
+local function shouldTrack(inst)
+    return inst:IsA("LuaSourceContainer") or inst:IsA("ScreenGui") or inst:IsA("Model") or inst:IsA("Folder")
+end
 
 local function hookScript(s)
     if not s:IsA("LuaSourceContainer") then return end
@@ -775,6 +782,7 @@ local function hookScript(s)
         if isSyncing or not isConnected then return end
         local path = getInstancePath(s)
         if #path > 1 then
+            instancePaths[s] = path
             local runCtx = s:IsA("Script") and tostring(s.RunContext) or nil
             if runCtx == "Enum.RunContext.Server" then runCtx = "Server"
             elseif runCtx == "Enum.RunContext.Client" then runCtx = "Client"
@@ -793,14 +801,100 @@ local function hookScript(s)
     end)
 end
 
+local function trackInstance(inst)
+    if not shouldTrack(inst) then return end
+
+    local currentPath = getInstancePath(inst)
+    if #currentPath > 1 then
+        instancePaths[inst] = currentPath
+    end
+
+    if trackedInstances[inst] then return end
+    trackedInstances[inst] = true
+
+    -- 1. Hook Name change (Rename in Studio)
+    inst:GetPropertyChangedSignal("Name"):Connect(function()
+        if not RunService:IsEdit() then return end
+        if isSyncing or not isConnected or not liveSyncEnabled then return end
+
+        local oldPath = instancePaths[inst]
+        task.wait(0.25)
+        if not RunService:IsEdit() then return end
+        if not inst.Parent then return end
+        if isSyncing or not isConnected or not liveSyncEnabled then return end
+
+        local newPath = getInstancePath(inst)
+        if oldPath and #oldPath > 1 and #newPath > 1 and oldPath[#oldPath] ~= newPath[#newPath] then
+            instancePaths[inst] = newPath
+            for _, desc in ipairs(inst:GetDescendants()) do
+                if shouldTrack(desc) then
+                    instancePaths[desc] = getInstancePath(desc)
+                end
+            end
+
+            apiRequest("/api/rename-instance", "POST", {
+                placeId = game.PlaceId,
+                oldPath = oldPath,
+                newPath = newPath,
+                className = inst.ClassName
+            })
+            print("[BloxSync] Renamed in IDE: " .. table.concat(oldPath, ".") .. " -> " .. table.concat(newPath, "."))
+            ui.logLabel.Text = "Renamed: " .. tostring(newPath[#newPath])
+        else
+            instancePaths[inst] = newPath
+        end
+    end)
+
+    -- 2. Hook Ancestry change (Move/Reparent in Studio)
+    inst.AncestryChanged:Connect(function(_, parent)
+        if not RunService:IsEdit() then return end
+        if parent == nil then return end
+        if isSyncing or not isConnected or not liveSyncEnabled then return end
+
+        local oldPath = instancePaths[inst]
+        task.wait(0.25)
+        if not RunService:IsEdit() then return end
+        if not inst.Parent then return end
+        if isSyncing or not isConnected or not liveSyncEnabled then return end
+
+        local newPath = getInstancePath(inst)
+        if oldPath and #oldPath > 1 and #newPath > 1 and table.concat(oldPath, "/") ~= table.concat(newPath, "/") then
+            instancePaths[inst] = newPath
+            for _, desc in ipairs(inst:GetDescendants()) do
+                if shouldTrack(desc) then
+                    instancePaths[desc] = getInstancePath(desc)
+                end
+            end
+
+            apiRequest("/api/rename-instance", "POST", {
+                placeId = game.PlaceId,
+                oldPath = oldPath,
+                newPath = newPath,
+                className = inst.ClassName
+            })
+            print("[BloxSync] Moved in IDE: " .. table.concat(oldPath, ".") .. " -> " .. table.concat(newPath, "."))
+            ui.logLabel.Text = "Moved: " .. tostring(newPath[#newPath])
+        else
+            instancePaths[inst] = newPath
+        end
+    end)
+
+    -- 3. If it's a script, hook Source
+    if inst:IsA("LuaSourceContainer") then
+        hookScript(inst)
+    end
+end
+
 local function hookContainer(container)
     container.DescendantAdded:Connect(function(inst)
         if not RunService:IsEdit() then return end
+        trackInstance(inst)
+
         if inst:IsA("LuaSourceContainer") then
-            hookScript(inst)
             if not isSyncing and isConnected and liveSyncEnabled then
                 task.wait(0.3)
                 if not RunService:IsEdit() then return end
+                if isSyncing or not isConnected or not liveSyncEnabled then return end
                 if inst.Parent then
                     local path = getInstancePath(inst)
                     if #path > 1 then
@@ -820,17 +914,20 @@ local function hookContainer(container)
     container.DescendantRemoving:Connect(function(inst)
         if not RunService:IsEdit() then return end
         if isSyncing or not isConnected or not liveSyncEnabled then return end
-        if not (inst:IsA("LuaSourceContainer") or inst:IsA("ScreenGui") or inst:IsA("Model") or inst:IsA("Folder")) then
-            return
-        end
+        if not shouldTrack(inst) then return end
 
-        local path = getInstancePath(inst)
+        -- Fetch the cached path stored before removal, with fallback
+        local path = instancePaths[inst]
+        if not path or #path <= 1 then
+            path = getInstancePath(inst)
+        end
         local className = inst.ClassName
 
         task.defer(function()
             if not RunService:IsEdit() then return end
             -- Confirm the instance was truly deleted from the DataModel (Parent == nil)
-            if inst.Parent == nil and #path > 1 then
+            if inst.Parent == nil and path and #path > 1 then
+                instancePaths[inst] = nil
                 apiRequest("/api/delete-instance", "POST", {
                     placeId = game.PlaceId,
                     path = path,
@@ -843,9 +940,7 @@ local function hookContainer(container)
     end)
 
     for _, desc in ipairs(container:GetDescendants()) do
-        if desc:IsA("LuaSourceContainer") then
-            hookScript(desc)
-        end
+        trackInstance(desc)
     end
 end
 

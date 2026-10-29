@@ -192,6 +192,14 @@ class MapManager {
     return null;
   }
 
+  getActiveMapDir() {
+    const active = this.getActiveMap();
+    if (active && active.folderName) {
+      return path.join(this.mapsDir, active.folderName);
+    }
+    return this.mapsDir;
+  }
+
   getAllMaps() {
     return this.getRegistry().maps;
   }
