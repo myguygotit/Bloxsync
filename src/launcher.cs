@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
 using System.Drawing;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("BloxSync")]
 [assembly: AssemblyDescription("Roblox Studio Synchronization Bridge")]
@@ -17,9 +18,34 @@ namespace BloxSync
 {
     static class Program
     {
+        // Force IE11 rendering mode for the WebBrowser control.
+        // Without this the control runs as IE7 and JavaScript barely works.
+        static void SetBrowserEmulationMode()
+        {
+            try
+            {
+                string exeName = Path.GetFileName(Application.ExecutablePath);
+                // 11001 = IE11 edge mode  (11000 = IE11 compat)
+                const int IE11_EDGE = 11001;
+
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(
+                    @"SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION",
+                    writable: true) ?? Registry.CurrentUser.CreateSubKey(
+                    @"SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION"))
+                {
+                    if (key != null)
+                        key.SetValue(exeName, IE11_EDGE, RegistryValueKind.DWord);
+                }
+            }
+            catch { /* best-effort */ }
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
+            // Must be called BEFORE WebBrowser is instantiated
+            SetBrowserEmulationMode();
+
             string nodePath = FindNode();
             string binJs = FindBin();
 
@@ -54,7 +80,8 @@ namespace BloxSync
                 return 1;
             }
 
-            System.Threading.Thread.Sleep(1000);
+            // Give Node a moment to bind the port
+            System.Threading.Thread.Sleep(1500);
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -62,51 +89,41 @@ namespace BloxSync
             Form form = new Form
             {
                 Text = "BloxSync - Studio & IDE Bridge",
-                Width = 1060,
-                Height = 720,
+                Width = 1100,
+                Height = 740,
                 StartPosition = FormStartPosition.CenterScreen,
-                BackColor = Color.FromArgb(11, 13, 20),
-                MinimumSize = new Size(800, 600)
+                BackColor = Color.FromArgb(10, 12, 16),
+                MinimumSize = new Size(860, 600)
             };
 
-            try
-            {
-                form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            }
+            try { form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
             catch { }
 
             WebBrowser browser = new WebBrowser
             {
                 Dock = DockStyle.Fill,
                 IsWebBrowserContextMenuEnabled = false,
-                WebBrowserShortcutsEnabled = true,
-                ScriptErrorsSuppressed = true
+                WebBrowserShortcutsEnabled = false,
+                ScriptErrorsSuppressed = true,
+                AllowNavigation = true,
+                AllowWebBrowserDrop = false
             };
 
-            browser.Navigate("http://127.0.0.1:38888/?t=" + DateTime.UtcNow.Ticks);
+            // Navigate with cache-bust token so stale HTML is never shown
+            string url = "http://127.0.0.1:38888/?t=" + DateTime.UtcNow.Ticks;
+            browser.Navigate(url);
+
             form.Controls.Add(browser);
 
             form.FormClosing += (s, e) =>
             {
-                try
-                {
-                    if (server != null && !server.HasExited)
-                    {
-                        server.Kill();
-                    }
-                }
+                try { if (server != null && !server.HasExited) server.Kill(); }
                 catch { }
             };
 
             Application.Run(form);
 
-            try
-            {
-                if (server != null && !server.HasExited)
-                {
-                    server.Kill();
-                }
-            }
+            try { if (server != null && !server.HasExited) server.Kill(); }
             catch { }
 
             return 0;
