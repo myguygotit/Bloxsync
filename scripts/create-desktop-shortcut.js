@@ -9,17 +9,18 @@ function createDesktopShortcut() {
   const desktopDir = path.join(userProfile, 'Desktop');
   if (!fs.existsSync(desktopDir)) return;
 
+  const rootDir = path.resolve(__dirname, '..');
   const shortcutPath = path.join(desktopDir, 'BloxSync.lnk');
-  const targetBat = path.resolve(__dirname, '../Start-BloxSync.bat');
-  const iconPath = path.resolve(__dirname, '../Start-BloxSync.bat');
+  const targetExe = path.join(rootDir, 'BloxSyncGUI.exe');
+  const iconPath = path.join(rootDir, 'bloxsync.ico');
 
-  // PowerShell command to create WScript.Shell shortcut
   const psScript = `
     $WshShell = New-Object -ComObject WScript.Shell;
     $Shortcut = $WshShell.CreateShortcut('${shortcutPath.replace(/\\/g, '\\\\')}');
-    $Shortcut.TargetPath = '${targetBat.replace(/\\/g, '\\\\')}';
-    $Shortcut.WorkingDirectory = '${path.resolve(__dirname, '..').replace(/\\/g, '\\\\')}';
-    $Shortcut.Description = 'BloxSync - 1-Click Roblox Studio Sync';
+    $Shortcut.TargetPath = '${targetExe.replace(/\\/g, '\\\\')}';
+    $Shortcut.WorkingDirectory = '${rootDir.replace(/\\/g, '\\\\')}';
+    $Shortcut.IconLocation = '${iconPath.replace(/\\/g, '\\\\')},0';
+    $Shortcut.Description = 'BloxSync - Studio and IDE Synchronization Bridge';
     $Shortcut.Save();
   `;
 

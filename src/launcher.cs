@@ -385,6 +385,8 @@ namespace BloxSync
 
         void BuildLayout()
         {
+            string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+
             // ── Sidebar ──────────────────────────────────────────────────────────
             var sidebar = new Panel
             {
@@ -397,7 +399,6 @@ namespace BloxSync
             var logoPanel = new Panel { Dock = DockStyle.Top, Height = 108, BackColor = Theme.SidebarBg };
             try
             {
-                string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
                 string logoPath = Path.Combine(exeDir, "assets", "logo.png");
                 if (!File.Exists(logoPath)) logoPath = Path.Combine(exeDir, "..", "assets", "logo.png");
                 if (File.Exists(logoPath))
@@ -449,10 +450,28 @@ namespace BloxSync
             _btnNavSettings.Click += (s, e) => ShowTab(1);
             _btnNavMaps.Click     += (s, e) => ShowTab(2);
 
-            var navQuick1 = new NavButton("Reinstall Plugin") { Width = 200, Height = 34 };
-            var navQuick2 = new NavButton("Open Maps Folder") { Width = 200, Height = 34 };
+            var navQuick1 = new NavButton("Reinstall Plugin") { Width = 200, Height = 32 };
+            var navQuick2 = new NavButton("Open Maps Folder") { Width = 200, Height = 32 };
+            var navQuick3 = new NavButton("Open App Folder")  { Width = 200, Height = 32 };
+            var navQuick4 = new NavButton("Desktop Shortcut") { Width = 200, Height = 32 };
             navQuick1.Click += (s, e) => ApiPost("/api/install-plugin", "{}", r => Toast("Studio plugin reinstalled.", true));
             navQuick2.Click += (s, e) => ApiPost("/api/open-folder", "{\"isRoot\":true}", r => Toast("Opened maps directory.", true));
+            navQuick3.Click += (s, e) => {
+                try { Process.Start("explorer.exe", exeDir); Toast("Opened app folder.", true); }
+                catch { Toast("Could not open app folder."); }
+            };
+            navQuick4.Click += (s, e) => {
+                try {
+                    string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    string lnk = Path.Combine(desk, "BloxSync.lnk");
+                    string exe = Assembly.GetExecutingAssembly().Location;
+                    string ico = Path.Combine(exeDir, "bloxsync.ico");
+                    string ps = string.Format("$w=New-Object -ComObject WScript.Shell;$s=$w.CreateShortcut('{0}');$s.TargetPath='{1}';$s.WorkingDirectory='{2}';$s.IconLocation='{3},0';$s.Save();",
+                        lnk.Replace("'", "''"), exe.Replace("'", "''"), exeDir.Replace("'", "''"), ico.Replace("'", "''"));
+                    Process.Start(new ProcessStartInfo { FileName = "powershell.exe", Arguments = "-NoProfile -Command \"" + ps + "\"", CreateNoWindow = true, UseShellExecute = false });
+                    Toast("Desktop shortcut refreshed!", true);
+                } catch { Toast("Shortcut creation failed."); }
+            };
 
             var lblSecNav = new Label { Text = "NAVIGATION", ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7f, FontStyle.Bold), Padding = new Padding(16, 12, 0, 4), Width = 200, Height = 28 };
@@ -489,6 +508,8 @@ namespace BloxSync
             navFlow.Controls.Add(lblSecAct);
             navFlow.Controls.Add(navQuick1);
             navFlow.Controls.Add(navQuick2);
+            navFlow.Controls.Add(navQuick3);
+            navFlow.Controls.Add(navQuick4);
 
             sidebar.Controls.Add(navFlow);
             sidebar.Controls.Add(sbFooter);
