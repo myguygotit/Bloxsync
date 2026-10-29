@@ -67,7 +67,10 @@ function ensureDirSync(dirPath) {
 function readJsonSync(filePath, fallback = null) {
   try {
     if (fs.existsSync(filePath)) {
-      const data = fs.readFileSync(filePath, 'utf8');
+      let data = fs.readFileSync(filePath, 'utf8');
+      if (data.charCodeAt(0) === 0xFEFF) {
+        data = data.slice(1);
+      }
       return JSON.parse(data);
     }
   } catch (err) {
