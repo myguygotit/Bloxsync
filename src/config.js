@@ -16,7 +16,9 @@ const DEFAULT_SETTINGS = {
   ignoredModelNames: ['Tree', 'Rock', 'Grass', 'TerrainMesh', 'Fence'],
   groupDuplicates: true,
   autoFetchOnStartup: true,
-  liveSync: true
+  liveSync: true,
+  closeAction: 'ask',
+  dontAskCloseAction: false
 };
 
 function getConfigFile(rootDir = currentRootDir) {

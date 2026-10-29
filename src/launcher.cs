@@ -402,6 +402,217 @@ namespace BloxSync
         }
     }
 
+    class ModernRadioButton : Control
+    {
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked != value)
+                {
+                    _checked = value;
+                    if (_checked && Parent != null)
+                    {
+                        foreach (Control c in Parent.Controls)
+                        {
+                            if (c != this && c is ModernRadioButton)
+                                ((ModernRadioButton)c).Checked = false;
+                        }
+                    }
+                    Invalidate();
+                    if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+                }
+            }
+        }
+        bool _checked;
+        bool _hovered;
+
+        public event EventHandler CheckedChanged;
+
+        public ModernRadioButton(string text)
+        {
+            Text = text;
+            Height = 24;
+            Cursor = Cursors.Hand;
+            DoubleBuffered = true;
+            Font = new Font("Segoe UI", 9f);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e) { if (!Checked) Checked = true; base.OnClick(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            if (Parent != null)
+            {
+                using (var bg = new SolidBrush(Parent.BackColor))
+                    e.Graphics.FillRectangle(bg, ClientRectangle);
+            }
+
+            int radioSize = 16;
+            int radioY = (Height - radioSize) / 2;
+            var circleRect = new Rectangle(0, radioY, radioSize, radioSize);
+
+            if (Checked)
+            {
+                using (var brush = new SolidBrush(Theme.InputBg))
+                    e.Graphics.FillEllipse(brush, circleRect);
+                using (var pen = new Pen(Theme.RedPrimary, 1.5f))
+                    e.Graphics.DrawEllipse(pen, circleRect);
+
+                var dotRect = new Rectangle(4, radioY + 4, 8, 8);
+                using (var dotBrush = new SolidBrush(Theme.RedPrimary))
+                    e.Graphics.FillEllipse(dotBrush, dotRect);
+            }
+            else
+            {
+                using (var brush = new SolidBrush(Theme.InputBg))
+                    e.Graphics.FillEllipse(brush, circleRect);
+                using (var pen = new Pen(_hovered ? Color.FromArgb(70, 85, 120) : Theme.InputBorder, 1.2f))
+                    e.Graphics.DrawEllipse(pen, circleRect);
+            }
+
+            var textRect = new Rectangle(radioSize + 8, 0, Width - radioSize - 8, Height);
+            TextRenderer.DrawText(e.Graphics, Text, Font, textRect, _hovered ? Theme.TextPri : Theme.TextSec,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        }
+    }
+
+    enum CloseChoice
+    {
+        Minimize,
+        Exit,
+        Cancel
+    }
+
+    class CloseConfirmDialog : Form
+    {
+        public CloseChoice Choice { get; private set; }
+        public bool DontAskAgain { get { return _chkDontAsk.Checked; } }
+
+        ModernCheckBox _chkDontAsk;
+
+        public CloseConfirmDialog()
+        {
+            Choice = CloseChoice.Cancel;
+            Text = "BloxSync - Background Sync";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(540, 260);
+            BackColor = Theme.CardBg;
+            DoubleBuffered = true;
+            KeyPreview = true;
+            KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { Choice = CloseChoice.Cancel; Close(); } };
+
+            try
+            {
+                string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+                string icoPath = Path.Combine(exeDir, "bloxsync.ico");
+                if (File.Exists(icoPath)) Icon = new Icon(icoPath, 32, 32);
+            }
+            catch { }
+
+            BuildUI();
+        }
+
+        void BuildUI()
+        {
+            var pnlBody = new Panel
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(24, 20, 24, 16),
+                BackColor = Theme.CardBg
+            };
+
+            var lblTitle = new Label
+            {
+                Text = "BloxSync Background Sync",
+                ForeColor = Theme.TextPri,
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                Location = new Point(24, 18),
+                AutoSize = true
+            };
+
+            var lblDesc = new Label
+            {
+                Text = "BloxSync keeps your Roblox Studio places synchronized with your local workspace.\n\n" +
+                       "• Minimize to Tray: BloxSync keeps running in the background and continues live synchronization.\n" +
+                       "• Fully Close: Stops the background sync server and terminates the bridge.",
+                ForeColor = Theme.TextSec,
+                Font = new Font("Segoe UI", 9f),
+                Location = new Point(24, 50),
+                Size = new Size(490, 86)
+            };
+
+            _chkDontAsk = new ModernCheckBox("Don't ask again (remember my choice)")
+            {
+                Location = new Point(24, 146),
+                Width = 400
+            };
+
+            var pnlButtons = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 60,
+                BackColor = Theme.SidebarBg,
+                Padding = new Padding(20, 12, 20, 12)
+            };
+
+            var btnMinimize = new ModernButton("Minimize to Tray", true, 6)
+            {
+                Width = 145, Height = 36,
+                Left = 20, Top = 12
+            };
+            btnMinimize.Click += (s, e) => {
+                Choice = CloseChoice.Minimize;
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+
+            var btnExit = new ModernButton("Fully Close", false, 6)
+            {
+                Width = 110, Height = 36,
+                Left = 175, Top = 12
+            };
+            btnExit.Click += (s, e) => {
+                Choice = CloseChoice.Exit;
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+
+            var btnCancel = new ModernButton("Cancel", false, 6)
+            {
+                Width = 90, Height = 36,
+                Left = 430, Top = 12
+            };
+            btnCancel.Click += (s, e) => {
+                Choice = CloseChoice.Cancel;
+                DialogResult = DialogResult.Cancel;
+                Close();
+            };
+
+            pnlButtons.Controls.Add(btnMinimize);
+            pnlButtons.Controls.Add(btnExit);
+            pnlButtons.Controls.Add(btnCancel);
+
+            pnlBody.Controls.Add(lblTitle);
+            pnlBody.Controls.Add(lblDesc);
+            pnlBody.Controls.Add(_chkDontAsk);
+
+            Controls.Add(pnlBody);
+            Controls.Add(pnlButtons);
+        }
+    }
+
     // ════════════════════════════════════════════════════════════════════════════
     //  Main Form
     // ════════════════════════════════════════════════════════════════════════════
@@ -412,6 +623,8 @@ namespace BloxSync
         Panel  _sbDot;
         ModernInput _txtMapsDir, _txtIgnored, _txtThreshold;
         ModernCheckBox _chkModels, _chkLocations, _chkDups;
+        ModernRadioButton _radCloseAsk, _radCloseMin, _radCloseExit;
+        ModernCheckBox _chkDontAskClose;
         Panel  _tabDash, _tabSettings, _tabMaps;
         NavButton _btnNavDash, _btnNavSettings, _btnNavMaps;
         Panel  _mapsListPanel;
@@ -422,8 +635,17 @@ namespace BloxSync
         string _serverUrl = "http://127.0.0.1:38888";
         string _lastPlaceId = null;
 
-        public MainForm()
+        Process _serverProcess;
+        NotifyIcon _trayIcon;
+        ContextMenuStrip _trayMenu;
+        bool _hasShownTrayBalloon = false;
+        bool _isExiting = false;
+        string _closeAction = "ask";
+        bool _dontAskCloseAction = false;
+
+        public MainForm(Process serverProcess = null)
         {
+            _serverProcess = serverProcess;
             SuspendLayout();
             Text = "BloxSync  •  Roblox Studio Synchronization Bridge";
             Size = new Size(1100, 720);
@@ -448,6 +670,7 @@ namespace BloxSync
             catch { }
 
             BuildLayout();
+            InitTrayIcon();
             ResumeLayout(false);
 
             _pollTimer = new Timer { Interval = 2500 };
@@ -790,16 +1013,16 @@ namespace BloxSync
         // ── Settings Tab ─────────────────────────────────────────────────────────
         Panel BuildSettingsTab()
         {
-            var tab = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding(28, 22, 28, 24), Visible = false };
+            var tab = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding(28, 22, 28, 24), Visible = false, AutoScroll = true };
 
             var hdr = new Label { Text = "Settings", ForeColor = Theme.TextPri, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 16f, FontStyle.Bold), AutoSize = true, Left = 0, Top = 0 };
-            var hdrSub = new Label { Text = "Configure storage locations, map isolation, and model import parameters",
+            var hdrSub = new Label { Text = "Configure storage locations, map isolation, background behavior, and model import parameters",
                 ForeColor = Theme.TextMuted, BackColor = Color.Transparent, Font = new Font("Segoe UI", 9f),
                 AutoSize = true, Left = 0, Top = 30 };
             var hdrDiv = new Panel { BackColor = Theme.CardBorder, Height = 1, Left = 0, Top = 56, Width = 1000 };
 
-            // Storage Card
+            // 1. Storage Card
             var storeCard = new ModernCard { Left = 0, Top = 70, Height = 114, Width = 1000, CornerRadius = 10 };
             var lblStoreSec = new Label { Text = "MAPS OUTPUT DIRECTORY", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
@@ -816,8 +1039,8 @@ namespace BloxSync
             storeCard.Controls.Add(btnBrowse);
             storeCard.Controls.Add(_lblMapsDir);
 
-            // Sync Options Card
-            var optCard = new ModernCard { Left = 0, Top = 198, Height = 250, Width = 1000, CornerRadius = 10 };
+            // 2. Sync Options Card
+            var optCard = new ModernCard { Left = 0, Top = 198, Height = 210, Width = 1000, CornerRadius = 10 };
             var lblOptSec = new Label { Text = "SYNCHRONIZATION OPTIONS", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
 
@@ -837,10 +1060,6 @@ namespace BloxSync
             var lblIgnHint = new Label { Text = "Comma-separated model names to group automatically.", ForeColor = Theme.TextMuted,
                 BackColor = Color.Transparent, Font = new Font("Segoe UI", 8f), Left = 500, Top = 178, AutoSize = true };
 
-            var btnSave = new ModernButton("Save Configuration", true, 6)
-            { Width = 160, Height = 36, Left = 18, Top = 180 };
-            btnSave.Click += (s, e) => SaveSettings();
-
             optCard.Controls.Add(lblOptSec);
             optCard.Controls.Add(_chkModels);
             optCard.Controls.Add(_chkLocations);
@@ -851,19 +1070,56 @@ namespace BloxSync
             optCard.Controls.Add(lblIgn);
             optCard.Controls.Add(_txtIgnored);
             optCard.Controls.Add(lblIgnHint);
-            optCard.Controls.Add(btnSave);
+
+            // 3. Application & Close Behavior Card
+            var closeCard = new ModernCard { Left = 0, Top = 422, Height = 175, Width = 1000, CornerRadius = 10 };
+            var lblCloseSec = new Label { Text = "WINDOW & BACKGROUND BEHAVIOR", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
+
+            var lblCloseOpt = new Label { Text = "When closing the application window [X]:", ForeColor = Theme.TextPri, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Left = 18, Top = 34, AutoSize = true };
+
+            _radCloseAsk = new ModernRadioButton("Ask every time (show background sync confirmation)") { Left = 18, Top = 58, Width = 460, Checked = true };
+            _radCloseMin = new ModernRadioButton("Minimize to system tray (keep Roblox Studio live sync active in background)") { Left = 18, Top = 84, Width = 560 };
+            _radCloseExit = new ModernRadioButton("Fully close application (stop synchronization server and exit)") { Left = 18, Top = 110, Width = 520 };
+
+            _chkDontAskClose = new ModernCheckBox("Don't ask confirmation when closing (remember my choice)") { Left = 18, Top = 138, Width = 460, Checked = false };
+
+            _radCloseAsk.CheckedChanged += (s, e) => {
+                if (_radCloseAsk.Checked) _chkDontAskClose.Checked = false;
+            };
+            _chkDontAskClose.CheckedChanged += (s, e) => {
+                if (_chkDontAskClose.Checked && _radCloseAsk.Checked) _radCloseMin.Checked = true;
+            };
+
+            closeCard.Controls.Add(lblCloseSec);
+            closeCard.Controls.Add(lblCloseOpt);
+            closeCard.Controls.Add(_radCloseAsk);
+            closeCard.Controls.Add(_radCloseMin);
+            closeCard.Controls.Add(_radCloseExit);
+            closeCard.Controls.Add(_chkDontAskClose);
+
+            // 4. Save Button
+            var btnSave = new ModernButton("Save Configuration", true, 6)
+            { Width = 170, Height = 38, Left = 0, Top = 612 };
+            btnSave.Click += (s, e) => SaveSettings();
+
+            var spacer = new Panel { Left = 0, Top = 658, Height = 40, Width = 100, BackColor = Color.Transparent };
 
             tab.Controls.Add(hdr);
             tab.Controls.Add(hdrSub);
             tab.Controls.Add(hdrDiv);
             tab.Controls.Add(storeCard);
             tab.Controls.Add(optCard);
+            tab.Controls.Add(closeCard);
+            tab.Controls.Add(btnSave);
+            tab.Controls.Add(spacer);
 
             tab.Resize += (s, e) =>
             {
-                int w = tab.Width - 56;
+                int w = tab.Width - 56 - (tab.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0);
                 if (w < 100) return;
-                hdrDiv.Width = storeCard.Width = optCard.Width = w;
+                hdrDiv.Width = storeCard.Width = optCard.Width = closeCard.Width = w;
                 _txtMapsDir.Width = Math.Max(200, w - 146);
                 btnBrowse.Left = _txtMapsDir.Width + 28;
                 _txtIgnored.Width = Math.Max(200, w - 520);
@@ -1127,6 +1383,8 @@ namespace BloxSync
                     string gd  = JsonVal(json, "groupDuplicates");
                     string dt  = JsonVal(json, "duplicateThreshold");
                     string ns  = JsonVal(json, "ignoredModelNames");
+                    string ca  = JsonVal(json, "closeAction");
+                    string da  = JsonVal(json, "dontAskCloseAction");
 
                     if (!string.IsNullOrEmpty(md))  _txtMapsDir.Value = md;
                     if (!string.IsNullOrEmpty(cmd)) _lblMapsDir.Text  = "Active Target: " + cmd;
@@ -1134,6 +1392,19 @@ namespace BloxSync
                     if (!string.IsNullOrEmpty(il))  _chkLocations.Checked = il == "true" || il == "True";
                     if (!string.IsNullOrEmpty(gd))  _chkDups.Checked      = gd == "true" || gd == "True";
                     if (!string.IsNullOrEmpty(dt))  _txtThreshold.Value   = dt;
+
+                    if (!string.IsNullOrEmpty(ca))
+                    {
+                        _closeAction = ca;
+                        if (ca == "minimize") _radCloseMin.Checked = true;
+                        else if (ca == "exit") _radCloseExit.Checked = true;
+                        else _radCloseAsk.Checked = true;
+                    }
+                    if (!string.IsNullOrEmpty(da))
+                    {
+                        _dontAskCloseAction = da == "true" || da == "True";
+                        _chkDontAskClose.Checked = _dontAskCloseAction;
+                    }
 
                     if (!string.IsNullOrEmpty(ns) && ns.StartsWith("["))
                     {
@@ -1162,13 +1433,20 @@ namespace BloxSync
             int thresh = 5;
             int.TryParse(_txtThreshold.Value.Trim(), out thresh);
 
+            string act = _radCloseMin.Checked ? "minimize" : (_radCloseExit.Checked ? "exit" : "ask");
+            bool da = _chkDontAskClose.Checked;
+            _closeAction = act;
+            _dontAskCloseAction = da;
+
             string payload = "{" +
                 "\"mapsDir\":\"" + md.Replace("\\", "\\\\") + "\"," +
                 "\"importModels\":" + (_chkModels.Checked ? "true" : "false") + "," +
                 "\"importModelLocations\":" + (_chkLocations.Checked ? "true" : "false") + "," +
                 "\"groupDuplicates\":" + (_chkDups.Checked ? "true" : "false") + "," +
                 "\"duplicateThreshold\":" + thresh + "," +
-                "\"ignoredModelNames\":[" + string.Join(",", names.ToArray()) + "]" +
+                "\"ignoredModelNames\":[" + string.Join(",", names.ToArray()) + "]," +
+                "\"closeAction\":\"" + act + "\"," +
+                "\"dontAskCloseAction\":" + (da ? "true" : "false") +
                 "}";
 
             ApiPost("/api/settings", payload, r =>
@@ -1205,6 +1483,151 @@ namespace BloxSync
                 else if (cn == "true") Toast("Folder selection cancelled.");
                 else Toast("Browse failed.");
             });
+        }
+
+        // ── System Tray & Window Close Behavior ──────────────────────────────────
+        void InitTrayIcon()
+        {
+            _trayMenu = new ContextMenuStrip();
+            _trayMenu.BackColor = Theme.CardBg;
+            _trayMenu.ForeColor = Theme.TextPri;
+            _trayMenu.ShowImageMargin = false;
+
+            var itemOpen = new ToolStripMenuItem("Open BloxSync");
+            itemOpen.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            itemOpen.Click += (s, e) => RestoreFromTray();
+
+            var itemFolder = new ToolStripMenuItem("Open Map Folder");
+            itemFolder.Click += (s, e) => ApiPost("/api/open-folder", "{}", r => Toast("Opened map folder.", true));
+
+            var itemReinstall = new ToolStripMenuItem("Reinstall Studio Plugin");
+            itemReinstall.Click += (s, e) => ApiPost("/api/install-plugin", "{}", r => Toast("Studio plugin reinstalled.", true));
+
+            var itemExit = new ToolStripMenuItem("Exit BloxSync");
+            itemExit.Click += (s, e) => ExitApplication();
+
+            _trayMenu.Items.Add(itemOpen);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(itemFolder);
+            _trayMenu.Items.Add(itemReinstall);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(itemExit);
+
+            _trayIcon = new NotifyIcon();
+            _trayIcon.Text = "BloxSync - Roblox Studio Bridge";
+            _trayIcon.Icon = this.Icon;
+            _trayIcon.ContextMenuStrip = _trayMenu;
+            _trayIcon.Visible = false;
+
+            _trayIcon.DoubleClick += (s, e) => RestoreFromTray();
+        }
+
+        public void RestoreFromTray()
+        {
+            Show();
+            WindowState = FormWindowState.Normal;
+            ShowInTaskbar = true;
+            Activate();
+            BringToFront();
+        }
+
+        public void MinimizeToTray(bool showBalloon = true)
+        {
+            Hide();
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = true;
+                if (showBalloon && !_hasShownTrayBalloon)
+                {
+                    _hasShownTrayBalloon = true;
+                    _trayIcon.ShowBalloonTip(3000, "BloxSync Running in Background", "BloxSync is minimized to the system tray and continuing to sync. Double-click this icon to reopen.", ToolTipIcon.Info);
+                }
+            }
+        }
+
+        public void ExitApplication()
+        {
+            _isExiting = true;
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+            }
+            if (_serverProcess != null && !_serverProcess.HasExited)
+            {
+                try { _serverProcess.Kill(); } catch { }
+            }
+            Application.Exit();
+        }
+
+        void SaveCloseActionSettings(string action, bool dontAsk)
+        {
+            _closeAction = action;
+            _dontAskCloseAction = dontAsk;
+            string payload = "{\"closeAction\":\"" + action + "\",\"dontAskCloseAction\":" + (dontAsk ? "true" : "false") + "}";
+            ApiPost("/api/settings", payload, r => { });
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (_isExiting || e.CloseReason == CloseReason.WindowsShutDown || e.CloseReason == CloseReason.ApplicationExitCall)
+            {
+                _isExiting = true;
+                if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); }
+                if (_serverProcess != null && !_serverProcess.HasExited)
+                {
+                    try { _serverProcess.Kill(); } catch { }
+                }
+                base.OnFormClosing(e);
+                return;
+            }
+
+            if (_dontAskCloseAction)
+            {
+                if (_closeAction == "minimize")
+                {
+                    e.Cancel = true;
+                    MinimizeToTray();
+                    return;
+                }
+                else if (_closeAction == "exit")
+                {
+                    _isExiting = true;
+                    if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); }
+                    if (_serverProcess != null && !_serverProcess.HasExited)
+                    {
+                        try { _serverProcess.Kill(); } catch { }
+                    }
+                    base.OnFormClosing(e);
+                    return;
+                }
+            }
+
+            e.Cancel = true;
+            using (var dlg = new CloseConfirmDialog())
+            {
+                dlg.ShowDialog(this);
+                if (dlg.Choice == CloseChoice.Minimize)
+                {
+                    if (dlg.DontAskAgain)
+                    {
+                        _closeAction = "minimize";
+                        _dontAskCloseAction = true;
+                        SaveCloseActionSettings("minimize", true);
+                    }
+                    MinimizeToTray();
+                }
+                else if (dlg.Choice == CloseChoice.Exit)
+                {
+                    if (dlg.DontAskAgain)
+                    {
+                        _closeAction = "exit";
+                        _dontAskCloseAction = true;
+                        SaveCloseActionSettings("exit", true);
+                    }
+                    ExitApplication();
+                }
+            }
         }
 
         // ── Refresh Maps (Rock-Solid Dock Layout) ────────────────────────────────
@@ -1444,8 +1867,7 @@ namespace BloxSync
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            var form = new MainForm();
-            form.FormClosing += (s, e) => { try { if (server != null && !server.HasExited) server.Kill(); } catch { } };
+            var form = new MainForm(server);
             Application.Run(form);
 
             try { if (server != null && !server.HasExited) server.Kill(); } catch { }

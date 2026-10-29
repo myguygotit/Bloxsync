@@ -16,6 +16,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Lighting = game:GetService("Lighting")
 local StarterGui = game:GetService("StarterGui")
 local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
 
 local SERVER_URL = "http://127.0.0.1:38888"
 local POLL_TIMEOUT = 5
@@ -514,6 +515,11 @@ local function collectData()
 end
 
 local function fetchAllToIDE(actionType)
+    if not RunService:IsEdit() then
+        warn("[BloxSync] Cannot fetch assets while Studio is running in Play/Simulation mode.")
+        ui.logLabel.Text = "Paused: In Play Mode"
+        return
+    end
     if isSyncing then return end
     isSyncing = true
     ui.logLabel.Text = "Scanning game assets..."
@@ -762,8 +768,10 @@ local function hookScript(s)
     trackedSources[s] = true
 
     s:GetPropertyChangedSignal("Source"):Connect(function()
+        if not RunService:IsEdit() then return end
         if isSyncing or not isConnected or not liveSyncEnabled then return end
         task.wait(0.3)
+        if not RunService:IsEdit() then return end
         if isSyncing or not isConnected then return end
         local path = getInstancePath(s)
         if #path > 1 then
@@ -787,10 +795,12 @@ end
 
 local function hookContainer(container)
     container.DescendantAdded:Connect(function(inst)
+        if not RunService:IsEdit() then return end
         if inst:IsA("LuaSourceContainer") then
             hookScript(inst)
             if not isSyncing and isConnected and liveSyncEnabled then
                 task.wait(0.3)
+                if not RunService:IsEdit() then return end
                 if inst.Parent then
                     local path = getInstancePath(inst)
                     if #path > 1 then
@@ -808,6 +818,7 @@ local function hookContainer(container)
     end)
 
     container.DescendantRemoving:Connect(function(inst)
+        if not RunService:IsEdit() then return end
         if isSyncing or not isConnected or not liveSyncEnabled then return end
         if not (inst:IsA("LuaSourceContainer") or inst:IsA("ScreenGui") or inst:IsA("Model") or inst:IsA("Folder")) then
             return
@@ -817,6 +828,7 @@ local function hookContainer(container)
         local className = inst.ClassName
 
         task.defer(function()
+            if not RunService:IsEdit() then return end
             -- Confirm the instance was truly deleted from the DataModel (Parent == nil)
             if inst.Parent == nil and #path > 1 then
                 apiRequest("/api/delete-instance", "POST", {
@@ -857,9 +869,20 @@ end
 local function startLiveSyncLoop()
     task.spawn(function()
         while true do
+            if not RunService:IsEdit() then
+                -- Studio is running in Play mode: pause polling and importing IDE changes
+                task.wait(1)
+                continue
+            end
+
             if isConnected and liveSyncEnabled then
                 local success, result = apiRequest("/api/poll-changes?timeout=" .. tostring(POLL_TIMEOUT), "GET")
                 if success and result and result.events and #result.events > 0 then
+                    -- Re-check IsEdit before applying in case Studio entered play mode while waiting for poll response
+                    while not RunService:IsEdit() do
+                        task.wait(1)
+                    end
+
                     for _, ev in ipairs(result.events) do
                         if ev.type == "update" and ev.path and ev.source then
                             isSyncing = true
@@ -904,6 +927,34 @@ local function startLiveSyncLoop()
     end)
 end
 
+local function pullFromIDEToStudio()
+    if not RunService:IsEdit() then
+        warn("[BloxSync] Cannot pull files while Studio is in Play/Simulation mode.")
+        ui.logLabel.Text = "Paused: In Play Mode"
+        return
+    end
+    if isSyncing then return end
+    isSyncing = true
+    ui.logLabel.Text = "Pulling files from IDE..."
+
+    local success, result = apiRequest("/api/export", "GET")
+    if success and result and result.scripts then
+        local count = 0
+        for _, s in ipairs(result.scripts) do
+            local inst = resolveOrCreateInstance(s.path, s.className, s.runContext)
+            if inst and inst:IsA("LuaSourceContainer") then
+                inst.Source = s.source
+                count = count + 1
+            end
+        end
+        ui.logLabel.Text = "Pulled " .. tostring(count) .. " scripts from IDE."
+        print("[BloxSync] Pulled " .. tostring(count) .. " scripts from IDE.")
+    else
+        ui.logLabel.Text = "Pull failed."
+    end
+    isSyncing = false
+end
+
 -- Handshake
 local function performHandshake()
     local meta = getPlaceMetadata()
@@ -919,7 +970,7 @@ local function performHandshake()
         activeMapInfo = result.map
         if result.settings then serverSettings = result.settings end
         updateUIStatus(true, "Folder: maps/" .. tostring(result.folderPath), "Connected to BloxSync!")
-        if autoFetchOnStart and result.autoFetch then
+        if autoFetchOnStart and result.autoFetch and RunService:IsEdit() then
             task.defer(function() fetchAllToIDE("auto_fetch_on_startup") end)
         end
         return true
@@ -930,7 +981,28 @@ local function performHandshake()
 end
 
 ui.fetchBtn.MouseButton1Click:Connect(function() fetchAllToIDE("manual_fetch") end)
+ui.pullBtn.MouseButton1Click:Connect(pullFromIDEToStudio)
 ui.reconnectBtn.MouseButton1Click:Connect(function() performHandshake() end)
+
+-- Simulation Mode Monitor (Seamlessly pause on Play / resume on Stop)
+local wasEditMode = RunService:IsEdit()
+RunService.Heartbeat:Connect(function()
+    local isEdit = RunService:IsEdit()
+    if isEdit ~= wasEditMode then
+        wasEditMode = isEdit
+        if not isEdit then
+            print("[BloxSync] ⏸ Play mode active — synchronization paused until simulation stops.")
+            ui.statusBadge.Text = "⏸ In Play Mode"
+            ui.statusBadge.TextColor3 = Color3.fromRGB(240, 180, 50)
+            ui.logLabel.Text = "Simulation active (sync paused)"
+        else
+            print("[BloxSync] ▶ Edit mode resumed — synchronization resumed seamlessly.")
+            ui.statusBadge.Text = isConnected and "Connected" or "Disconnected"
+            ui.statusBadge.TextColor3 = isConnected and Color3.fromRGB(80, 220, 100) or Color3.fromRGB(240, 80, 80)
+            ui.logLabel.Text = "Edit mode resumed"
+        end
+    end
+end)
 
 task.defer(function()
     task.wait(0.5)
