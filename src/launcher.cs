@@ -1,62 +1,1241 @@
 using System;
 using System.IO;
+using System.Net;
+using System.Text;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
-using System.Drawing;
-using Microsoft.Win32;
+using System.Collections.Generic;
 
 [assembly: AssemblyTitle("BloxSync")]
 [assembly: AssemblyDescription("Roblox Studio Synchronization Bridge")]
-[assembly: AssemblyCompany("BloxSync")]
-[assembly: AssemblyProduct("BloxSync")]
-[assembly: AssemblyCopyright("Copyright © 2026 BloxSync")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace BloxSync
 {
-    static class Program
+    // ════════════════════════════════════════════════════════════════════════════
+    //  Design System & Palette
+    // ════════════════════════════════════════════════════════════════════════════
+    static class Theme
     {
-        // Force IE11 rendering mode for the WebBrowser control.
-        // Without this the control runs as IE7 and JavaScript barely works.
-        static void SetBrowserEmulationMode()
+        public static readonly Color Bg           = Color.FromArgb(12, 14, 21);
+        public static readonly Color SidebarBg    = Color.FromArgb(16, 19, 29);
+        public static readonly Color CardBg       = Color.FromArgb(20, 24, 36);
+        public static readonly Color CardBorder   = Color.FromArgb(32, 39, 58);
+        public static readonly Color CardHover    = Color.FromArgb(24, 29, 44);
+
+        public static readonly Color RedPrimary   = Color.FromArgb(220, 38, 38);
+        public static readonly Color RedHover     = Color.FromArgb(239, 68, 68);
+        public static readonly Color RedPressed   = Color.FromArgb(185, 28, 28);
+        public static readonly Color RedGlow      = Color.FromArgb(50, 239, 68, 68);
+
+        public static readonly Color GhostBg      = Color.FromArgb(26, 33, 49);
+        public static readonly Color GhostBorder  = Color.FromArgb(43, 53, 78);
+        public static readonly Color GhostHover   = Color.FromArgb(35, 45, 68);
+
+        public static readonly Color TextPri      = Color.FromArgb(248, 250, 252);
+        public static readonly Color TextSec      = Color.FromArgb(148, 163, 184);
+        public static readonly Color TextMuted    = Color.FromArgb(71, 85, 105);
+
+        public static readonly Color GreenDot     = Color.FromArgb(16, 185, 129);
+        public static readonly Color GreenBg      = Color.FromArgb(20, 16, 185, 129);
+        public static readonly Color AmberDot     = Color.FromArgb(245, 158, 11);
+
+        public static readonly Color InputBg      = Color.FromArgb(9, 11, 16);
+        public static readonly Color InputBorder  = Color.FromArgb(30, 38, 56);
+        public static readonly Color InputFocus   = Color.FromArgb(220, 38, 38);
+
+        public static GraphicsPath GetRoundedPath(Rectangle rect, int radius)
+        {
+            var path = new GraphicsPath();
+            int d = radius * 2;
+            if (d > rect.Width) d = rect.Width;
+            if (d > rect.Height) d = rect.Height;
+            if (d <= 0) { path.AddRectangle(rect); return path; }
+
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════
+    //  Custom UI Controls
+    // ════════════════════════════════════════════════════════════════════════════
+
+    class ModernCard : Panel
+    {
+        public int CornerRadius { get; set; }
+        public Color BorderColor { get; set; }
+
+        public ModernCard()
+        {
+            CornerRadius = 10;
+            BorderColor = Theme.CardBorder;
+            BackColor = Theme.CardBg;
+            Padding = new Padding(18);
+            DoubleBuffered = true;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = Theme.GetRoundedPath(r, CornerRadius))
+            {
+                using (var brush = new SolidBrush(BackColor))
+                    e.Graphics.FillPath(brush, path);
+                using (var pen = new Pen(BorderColor, 1.2f))
+                    e.Graphics.DrawPath(pen, path);
+            }
+        }
+    }
+
+    class ModernButton : Button
+    {
+        public bool IsPrimary { get; set; }
+        public int CornerRadius { get; set; }
+        bool _hovered, _pressed;
+
+        public ModernButton(string text, bool primary = false, int radius = 7)
+        {
+            Text = text;
+            IsPrimary = primary;
+            CornerRadius = radius;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            Cursor = Cursors.Hand;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.Selectable, false);
+            UpdateColors();
+        }
+
+        void UpdateColors()
+        {
+            ForeColor = Theme.TextPri;
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color fill, border;
+
+            if (IsPrimary)
+            {
+                if (_pressed) fill = Theme.RedPressed;
+                else if (_hovered) fill = Theme.RedHover;
+                else fill = Theme.RedPrimary;
+                border = _hovered ? Color.FromArgb(248, 113, 113) : Theme.RedPrimary;
+            }
+            else
+            {
+                if (_pressed) fill = Theme.CardBg;
+                else if (_hovered) fill = Theme.GhostHover;
+                else fill = Theme.GhostBg;
+                border = _hovered ? Color.FromArgb(60, 75, 105) : Theme.GhostBorder;
+            }
+
+            using (var path = Theme.GetRoundedPath(r, CornerRadius))
+            {
+                using (var brush = new SolidBrush(fill))
+                    e.Graphics.FillPath(brush, path);
+                using (var pen = new Pen(border, 1f))
+                    e.Graphics.DrawPath(pen, path);
+            }
+
+            TextRenderer.DrawText(e.Graphics, Text, Font, r, ForeColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+    }
+
+    class NavButton : Button
+    {
+        public bool IsActive { get; set; }
+        bool _hovered;
+
+        public NavButton(string text)
+        {
+            Text = text;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Font = new Font("Segoe UI", 9.25f, FontStyle.Regular);
+            Cursor = Cursors.Hand;
+            TextAlign = ContentAlignment.MiddleLeft;
+            Padding = new Padding(34, 0, 0, 0);
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.Selectable, false);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            var r = new Rectangle(0, 0, Width, Height);
+
+            if (IsActive)
+            {
+                using (var path = Theme.GetRoundedPath(new Rectangle(6, 2, Width - 12, Height - 4), 6))
+                using (var brush = new SolidBrush(Color.FromArgb(28, 35, 52)))
+                    e.Graphics.FillPath(brush, path);
+
+                // Red indicator bar on the left
+                using (var barPath = Theme.GetRoundedPath(new Rectangle(6, 7, 3, Height - 14), 1))
+                using (var brush = new SolidBrush(Theme.RedPrimary))
+                    e.Graphics.FillPath(brush, barPath);
+            }
+            else if (_hovered)
+            {
+                using (var path = Theme.GetRoundedPath(new Rectangle(6, 2, Width - 12, Height - 4), 6))
+                using (var brush = new SolidBrush(Color.FromArgb(22, 27, 40)))
+                    e.Graphics.FillPath(brush, path);
+            }
+
+            // Bullet icon
+            int dotY = Height / 2 - 3;
+            Color dotColor = IsActive ? Theme.RedPrimary : (_hovered ? Theme.TextSec : Theme.TextMuted);
+            using (var brush = new SolidBrush(dotColor))
+                e.Graphics.FillEllipse(brush, 18, dotY, 6, 6);
+
+            Color textCol = IsActive ? Theme.TextPri : (_hovered ? Theme.TextPri : Theme.TextSec);
+            var textRect = new Rectangle(34, 0, Width - 40, Height);
+            TextRenderer.DrawText(e.Graphics, Text, Font, textRect, textCol,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+    }
+
+    class ModernInput : Panel
+    {
+        public TextBox InnerBox { get; private set; }
+        bool _focused;
+
+        public ModernInput()
+        {
+            BackColor = Theme.InputBg;
+            Padding = new Padding(10, 6, 10, 6);
+            Height = 32;
+            DoubleBuffered = true;
+
+            InnerBox = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = Theme.InputBg,
+                ForeColor = Theme.TextPri,
+                Font = new Font("Consolas", 9.5f),
+                Dock = DockStyle.Fill
+            };
+
+            InnerBox.Enter += (s, e) => { _focused = true; Invalidate(); };
+            InnerBox.Leave += (s, e) => { _focused = false; Invalidate(); };
+
+            Controls.Add(InnerBox);
+        }
+
+        public string Value
+        {
+            get { return InnerBox.Text; }
+            set { InnerBox.Text = value; }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = Theme.GetRoundedPath(r, 6))
+            {
+                using (var brush = new SolidBrush(Theme.InputBg))
+                    e.Graphics.FillPath(brush, path);
+                using (var pen = new Pen(_focused ? Theme.InputFocus : Theme.InputBorder, _focused ? 1.5f : 1f))
+                    e.Graphics.DrawPath(pen, path);
+            }
+        }
+    }
+
+    class ModernCheckBox : Control
+    {
+        public bool Checked
+        {
+            get { return _checked; }
+            set { if (_checked != value) { _checked = value; Invalidate(); if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty); } }
+        }
+        bool _checked;
+        bool _hovered;
+
+        public event EventHandler CheckedChanged;
+
+        public ModernCheckBox(string text)
+        {
+            Text = text;
+            Height = 24;
+            Cursor = Cursors.Hand;
+            DoubleBuffered = true;
+            Font = new Font("Segoe UI", 9f);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hovered = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e) { Checked = !Checked; base.OnClick(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            int boxSize = 16;
+            int boxY = (Height - boxSize) / 2;
+            var boxRect = new Rectangle(0, boxY, boxSize, boxSize);
+
+            using (var path = Theme.GetRoundedPath(boxRect, 4))
+            {
+                if (Checked)
+                {
+                    using (var brush = new SolidBrush(Theme.RedPrimary))
+                        e.Graphics.FillPath(brush, path);
+                    using (var pen = new Pen(_hovered ? Theme.RedHover : Theme.RedPrimary, 1f))
+                        e.Graphics.DrawPath(pen, path);
+
+                    // Checkmark
+                    using (var checkPen = new Pen(Color.White, 2f))
+                    {
+                        checkPen.StartCap = LineCap.Round;
+                        checkPen.EndCap = LineCap.Round;
+                        e.Graphics.DrawLines(checkPen, new[] {
+                            new Point(boxRect.Left + 4, boxRect.Top + 8),
+                            new Point(boxRect.Left + 7, boxRect.Top + 12),
+                            new Point(boxRect.Left + 12, boxRect.Top + 4)
+                        });
+                    }
+                }
+                else
+                {
+                    using (var brush = new SolidBrush(Theme.InputBg))
+                        e.Graphics.FillPath(brush, path);
+                    using (var pen = new Pen(_hovered ? Color.FromArgb(70, 85, 120) : Theme.InputBorder, 1.2f))
+                        e.Graphics.DrawPath(pen, path);
+                }
+            }
+
+            var textRect = new Rectangle(boxSize + 8, 0, Width - boxSize - 8, Height);
+            TextRenderer.DrawText(e.Graphics, Text, Font, textRect, _hovered ? Theme.TextPri : Theme.TextSec,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════
+    //  Main Form
+    // ════════════════════════════════════════════════════════════════════════════
+    class MainForm : Form
+    {
+        Label  _lblPlaceName, _lblPlaceId, _lblFolder, _lblSynced, _lblStatus, _lblMapsDir;
+        Panel  _connPulseDot, _sbDot;
+        ModernInput _txtMapsDir, _txtIgnored, _txtThreshold;
+        ModernCheckBox _chkModels, _chkLocations, _chkDups;
+        Panel  _tabDash, _tabSettings, _tabMaps;
+        NavButton _btnNavDash, _btnNavSettings, _btnNavMaps;
+        Panel  _mapsListPanel;
+        Timer  _pollTimer;
+        ListBox _activityListBox;
+        List<string> _feedLines = new List<string>();
+
+        string _serverUrl = "http://127.0.0.1:38888";
+        string _lastPlaceId = null;
+
+        public MainForm()
+        {
+            SuspendLayout();
+            Text = "BloxSync  •  Roblox Studio Synchronization Bridge";
+            Size = new Size(1080, 720);
+            MinimumSize = new Size(880, 600);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Theme.Bg;
+            DoubleBuffered = true;
+
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+
+            BuildLayout();
+            ResumeLayout(false);
+
+            _pollTimer = new Timer { Interval = 2500 };
+            _pollTimer.Tick += (s, e) => PollStatus();
+            _pollTimer.Start();
+
+            Shown += (s, e) => { LoadSettings(); PollStatus(); };
+        }
+
+        void BuildLayout()
+        {
+            // ── Sidebar ──────────────────────────────────────────────────────────
+            var sidebar = new Panel
+            {
+                Dock = DockStyle.Left,
+                Width = 200,
+                BackColor = Theme.SidebarBg
+            };
+
+            // Brand Header
+            var logoPanel = new Panel { Dock = DockStyle.Top, Height = 108, BackColor = Theme.SidebarBg };
+            try
+            {
+                string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+                string logoPath = Path.Combine(exeDir, "assets", "logo.png");
+                if (!File.Exists(logoPath)) logoPath = Path.Combine(exeDir, "..", "assets", "logo.png");
+                if (File.Exists(logoPath))
+                {
+                    var pb = new PictureBox
+                    {
+                        Image = Image.FromFile(logoPath),
+                        SizeMode = PictureBoxSizeMode.Zoom,
+                        Width = 44, Height = 44,
+                        BackColor = Color.Transparent,
+                        Left = 78, Top = 14
+                    };
+                    logoPanel.Controls.Add(pb);
+                }
+            }
+            catch { }
+
+            var lblBrand = new Label
+            {
+                Text = "BloxSync",
+                ForeColor = Theme.TextPri,
+                BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Dock = DockStyle.Bottom,
+                Height = 24
+            };
+            var lblSub = new Label
+            {
+                Text = "Roblox Studio Bridge",
+                ForeColor = Theme.TextMuted,
+                BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Regular),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Dock = DockStyle.Bottom,
+                Height = 18
+            };
+            logoPanel.Controls.Add(lblBrand);
+            logoPanel.Controls.Add(lblSub);
+
+            var divTop = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.CardBorder };
+
+            // Nav buttons
+            _btnNavDash     = new NavButton("Dashboard") { Width = 200, Height = 36, IsActive = true };
+            _btnNavSettings = new NavButton("Settings")  { Width = 200, Height = 36 };
+            _btnNavMaps     = new NavButton("Maps")      { Width = 200, Height = 36 };
+
+            _btnNavDash.Click     += (s, e) => ShowTab(0);
+            _btnNavSettings.Click += (s, e) => ShowTab(1);
+            _btnNavMaps.Click     += (s, e) => ShowTab(2);
+
+            var navQuick1 = new NavButton("Reinstall Plugin") { Width = 200, Height = 34 };
+            var navQuick2 = new NavButton("Open Maps Folder") { Width = 200, Height = 34 };
+            navQuick1.Click += (s, e) => ApiPost("/api/install-plugin", "{}", r => Toast("Studio plugin reinstalled.", true));
+            navQuick2.Click += (s, e) => ApiPost("/api/open-folder", "{\"isRoot\":true}", r => Toast("Opened maps directory.", true));
+
+            var lblSecNav = new Label { Text = "NAVIGATION", ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7f, FontStyle.Bold), Padding = new Padding(16, 12, 0, 4), Width = 200, Height = 28 };
+            var lblSecAct = new Label { Text = "ACTIONS", ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7f, FontStyle.Bold), Padding = new Padding(16, 16, 0, 4), Width = 200, Height = 32 };
+
+            // Sidebar footer status
+            var sbFooter = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.FromArgb(13, 16, 24) };
+            var sbFootDiv = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.CardBorder };
+            _sbDot = new Panel { Width = 8, Height = 8, BackColor = Color.Gray, Left = 18, Top = 18 };
+            _sbDot.Paint += (s, e) => {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new SolidBrush(_sbDot.BackColor)) e.Graphics.FillEllipse(b, 0, 0, 7, 7);
+            };
+            _lblStatus = new Label { Text = "Connecting...", ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 8.5f), Left = 34, Top = 14, Width = 150, Height = 18 };
+            sbFooter.Controls.Add(sbFootDiv);
+            sbFooter.Controls.Add(_sbDot);
+            sbFooter.Controls.Add(_lblStatus);
+
+            var navFlow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = false,
+                BackColor = Theme.SidebarBg,
+                Padding = new Padding(0, 6, 0, 0)
+            };
+            navFlow.Controls.Add(lblSecNav);
+            navFlow.Controls.Add(_btnNavDash);
+            navFlow.Controls.Add(_btnNavSettings);
+            navFlow.Controls.Add(_btnNavMaps);
+            navFlow.Controls.Add(lblSecAct);
+            navFlow.Controls.Add(navQuick1);
+            navFlow.Controls.Add(navQuick2);
+
+            sidebar.Controls.Add(navFlow);
+            sidebar.Controls.Add(sbFooter);
+            sidebar.Controls.Add(divTop);
+            sidebar.Controls.Add(logoPanel);
+
+            // ── Content container ────────────────────────────────────────────────
+            var content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, AutoScroll = true };
+            var divSide = new Panel { Dock = DockStyle.Left, Width = 1, BackColor = Theme.CardBorder };
+
+            _tabDash     = BuildDashTab();
+            _tabSettings = BuildSettingsTab();
+            _tabMaps     = BuildMapsTab();
+
+            _tabDash.Visible = true;
+            _tabSettings.Visible = false;
+            _tabMaps.Visible = false;
+
+            content.Controls.Add(_tabDash);
+            content.Controls.Add(_tabSettings);
+            content.Controls.Add(_tabMaps);
+
+            Controls.Add(content);
+            Controls.Add(divSide);
+            Controls.Add(sidebar);
+        }
+
+        // ── Dashboard Tab ────────────────────────────────────────────────────────
+        Panel BuildDashTab()
+        {
+            var tab = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding(28, 22, 28, 24) };
+
+            var hdr = new Label { Text = "Dashboard", ForeColor = Theme.TextPri, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 16f, FontStyle.Bold), AutoSize = true, Left = 0, Top = 0 };
+            var hdrSub = new Label { Text = "Live real-time bidirectional synchronization bridge with Roblox Studio",
+                ForeColor = Theme.TextMuted, BackColor = Color.Transparent, Font = new Font("Segoe UI", 9f),
+                AutoSize = true, Left = 0, Top = 30 };
+            var hdrDiv = new Panel { BackColor = Theme.CardBorder, Height = 1, Left = 0, Top = 56, Width = 1000 };
+
+            // Connection banner card
+            var connCard = new ModernCard { Left = 0, Top = 70, Height = 72, Width = 1000, CornerRadius = 10 };
+            _connPulseDot = new Panel { Width = 12, Height = 12, BackColor = Color.Gray, Left = 20, Top = 30 };
+            _connPulseDot.Paint += (s, e) => {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new SolidBrush(_connPulseDot.BackColor)) e.Graphics.FillEllipse(b, 0, 0, 11, 11);
+            };
+            _lblPlaceName = new Label { Text = "Waiting for Roblox Studio...", ForeColor = Theme.TextSec,
+                BackColor = Color.Transparent, Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                Left = 44, Top = 14, Width = 640, Height = 24 };
+            var connSub = new Label { Text = "Open any place in Roblox Studio to start live-syncing files",
+                ForeColor = Theme.TextMuted, BackColor = Color.Transparent, Font = new Font("Segoe UI", 8.5f),
+                Left = 44, Top = 40, Width = 500, Height = 18 };
+            var btnOpenFolder = new ModernButton("Open Map Folder", true, 6)
+            { Width = 140, Height = 34, Top = 19, Left = 830 };
+            btnOpenFolder.Click += (s, e) => ApiPost("/api/open-folder", "{}", r => Toast("Opened map folder.", true));
+
+            connCard.Controls.Add(_connPulseDot);
+            connCard.Controls.Add(_lblPlaceName);
+            connCard.Controls.Add(connSub);
+            connCard.Controls.Add(btnOpenFolder);
+
+            // Active place stats card
+            var metaCard = new ModernCard { Left = 0, Top = 156, Height = 100, Width = 1000, CornerRadius = 10 };
+            var lblMetaSec = new Label { Text = "ACTIVE PLACE METRICS", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
+
+            var box1 = MakeStatBox("PLACE ID", out _lblPlaceId, 18);
+            var box2 = MakeStatBox("FOLDER NAME", out _lblFolder, 270);
+            var box3 = MakeStatBox("LAST SYNCED", out _lblSynced, 522);
+            box1.Top = box2.Top = box3.Top = 32;
+
+            metaCard.Controls.Add(lblMetaSec);
+            metaCard.Controls.Add(box1);
+            metaCard.Controls.Add(box2);
+            metaCard.Controls.Add(box3);
+
+            // Activity Log Card
+            var actCard = new ModernCard { Left = 0, Top = 270, Height = 290, Width = 1000, CornerRadius = 10 };
+            var lblActSec = new Label { Text = "LIVE ACTIVITY FEED", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
+
+            _activityListBox = new ListBox
+            {
+                Left = 18, Top = 34, Width = 964, Height = 236,
+                BackColor = Theme.InputBg,
+                ForeColor = Theme.TextSec,
+                BorderStyle = BorderStyle.None,
+                Font = new Font("Consolas", 9f),
+                ItemHeight = 22,
+                DrawMode = DrawMode.OwnerDrawFixed
+            };
+            _activityListBox.DrawItem += DrawActivityItem;
+            actCard.Controls.Add(lblActSec);
+            actCard.Controls.Add(_activityListBox);
+
+            tab.Controls.Add(hdr);
+            tab.Controls.Add(hdrSub);
+            tab.Controls.Add(hdrDiv);
+            tab.Controls.Add(connCard);
+            tab.Controls.Add(metaCard);
+            tab.Controls.Add(actCard);
+
+            tab.Resize += (s, e) =>
+            {
+                int w = tab.Width - 56;
+                if (w < 100) return;
+                hdrDiv.Width = connCard.Width = metaCard.Width = actCard.Width = w;
+                int bw = (w - 54) / 3;
+                box1.Width = box2.Width = box3.Width = bw;
+                box2.Left = 18 + bw + 9;
+                box3.Left = 18 + (bw + 9) * 2;
+                _activityListBox.Width = w - 36;
+                btnOpenFolder.Left = w - 158;
+            };
+
+            return tab;
+        }
+
+        Panel MakeStatBox(string title, out Label valueLabel, int left)
+        {
+            var p = new Panel { Left = left, Width = 240, Height = 52, BackColor = Color.FromArgb(14, 17, 26) };
+            var lblT = new Label { Text = title, ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7f, FontStyle.Bold), Left = 12, Top = 7, AutoSize = true };
+            valueLabel = new Label { Text = "\u2014", ForeColor = Theme.TextPri, BackColor = Color.Transparent,
+                Font = new Font("Consolas", 9.5f, FontStyle.Bold), Left = 12, Top = 24, Width = 220, Height = 20 };
+            p.Controls.Add(lblT);
+            p.Controls.Add(valueLabel);
+            p.Paint += (s, e) => {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var pen = new Pen(Theme.CardBorder, 1f))
+                    e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+            };
+            return p;
+        }
+
+        void DrawActivityItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= _activityListBox.Items.Count) return;
+            string text = _activityListBox.Items[e.Index].ToString();
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            // Background
+            Color rowBg = (e.Index % 2 == 0) ? Theme.InputBg : Color.FromArgb(11, 14, 21);
+            using (var b = new SolidBrush(rowBg))
+                e.Graphics.FillRectangle(b, e.Bounds);
+
+            // Parse timestamp + message
+            int splitIdx = text.IndexOf("  ");
+            string timePart = splitIdx > 0 ? text.Substring(0, splitIdx) : "";
+            string msgPart = splitIdx > 0 ? text.Substring(splitIdx + 2) : text;
+
+            // Draw time in muted slate
+            int x = e.Bounds.X + 8;
+            if (!string.IsNullOrEmpty(timePart))
+            {
+                TextRenderer.DrawText(e.Graphics, timePart, new Font("Consolas", 8.5f),
+                    new Point(x, e.Bounds.Y + 4), Theme.TextMuted);
+                x += 74;
+            }
+
+            // Determine tag color
+            Color msgCol = Theme.TextSec;
+            if (msgPart.StartsWith("Connected", StringComparison.OrdinalIgnoreCase)) msgCol = Theme.GreenDot;
+            else if (msgPart.StartsWith("Settings", StringComparison.OrdinalIgnoreCase)) msgCol = Theme.AmberDot;
+            else if (msgPart.StartsWith("Maps directory", StringComparison.OrdinalIgnoreCase)) msgCol = Color.FromArgb(96, 165, 250);
+
+            TextRenderer.DrawText(e.Graphics, msgPart, new Font("Consolas", 9f),
+                new Point(x, e.Bounds.Y + 3), msgCol);
+        }
+
+        // ── Settings Tab ─────────────────────────────────────────────────────────
+        Panel BuildSettingsTab()
+        {
+            var tab = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding(28, 22, 28, 24), Visible = false };
+
+            var hdr = new Label { Text = "Settings", ForeColor = Theme.TextPri, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 16f, FontStyle.Bold), AutoSize = true, Left = 0, Top = 0 };
+            var hdrSub = new Label { Text = "Configure storage locations, map isolation, and model import parameters",
+                ForeColor = Theme.TextMuted, BackColor = Color.Transparent, Font = new Font("Segoe UI", 9f),
+                AutoSize = true, Left = 0, Top = 30 };
+            var hdrDiv = new Panel { BackColor = Theme.CardBorder, Height = 1, Left = 0, Top = 56, Width = 1000 };
+
+            // Storage Card
+            var storeCard = new ModernCard { Left = 0, Top = 70, Height = 112, Width = 1000, CornerRadius = 10 };
+            var lblStoreSec = new Label { Text = "MAPS OUTPUT DIRECTORY", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
+
+            _txtMapsDir = new ModernInput { Left = 18, Top = 36, Width = 640, Height = 34 };
+            var btnBrowse = new ModernButton("Browse...", true, 6) { Width = 96, Height = 34, Left = 668, Top = 36 };
+            btnBrowse.Click += (s, e) => BrowseFolder();
+
+            _lblMapsDir = new Label { Text = "Active Target: ...", ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
+                Font = new Font("Consolas", 8.5f), Left = 18, Top = 78, AutoSize = true };
+
+            storeCard.Controls.Add(lblStoreSec);
+            storeCard.Controls.Add(_txtMapsDir);
+            storeCard.Controls.Add(btnBrowse);
+            storeCard.Controls.Add(_lblMapsDir);
+
+            // Sync Options Card
+            var optCard = new ModernCard { Left = 0, Top = 196, Height = 250, Width = 1000, CornerRadius = 10 };
+            var lblOptSec = new Label { Text = "SYNCHRONIZATION OPTIONS", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
+
+            _chkModels    = new ModernCheckBox("Import 3D Model folders in Workspace") { Left = 18, Top = 38, Width = 380, Checked = true };
+            _chkLocations = new ModernCheckBox("Save Spatial Coordinates (model.json with CFrame)") { Left = 18, Top = 72, Width = 420, Checked = true };
+            _chkDups      = new ModernCheckBox("Group duplicate models into _duplicates_catalog.json") { Left = 18, Top = 106, Width = 440, Checked = true };
+
+            var lblThresh = new Label { Text = "Duplicate Model Threshold", ForeColor = Theme.TextSec, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Left = 500, Top = 38, AutoSize = true };
+            _txtThreshold = new ModernInput { Left = 500, Top = 58, Width = 100, Height = 32, Value = "5" };
+            var lblThreshHint = new Label { Text = "Instances before models are categorized into catalog.", ForeColor = Theme.TextMuted,
+                BackColor = Color.Transparent, Font = new Font("Segoe UI", 8f), Left = 500, Top = 94, AutoSize = true };
+
+            var lblIgn = new Label { Text = "Ignored Model Names", ForeColor = Theme.TextSec, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Left = 500, Top = 122, AutoSize = true };
+            _txtIgnored = new ModernInput { Left = 500, Top = 142, Width = 380, Height = 32, Value = "Tree, Rock, Grass, TerrainMesh, Fence" };
+            var lblIgnHint = new Label { Text = "Comma-separated model names to group automatically.", ForeColor = Theme.TextMuted,
+                BackColor = Color.Transparent, Font = new Font("Segoe UI", 8f), Left = 500, Top = 178, AutoSize = true };
+
+            var btnSave = new ModernButton("Save Configuration", true, 6)
+            { Width = 160, Height = 36, Left = 18, Top = 180 };
+            btnSave.Click += (s, e) => SaveSettings();
+
+            optCard.Controls.Add(lblOptSec);
+            optCard.Controls.Add(_chkModels);
+            optCard.Controls.Add(_chkLocations);
+            optCard.Controls.Add(_chkDups);
+            optCard.Controls.Add(lblThresh);
+            optCard.Controls.Add(_txtThreshold);
+            optCard.Controls.Add(lblThreshHint);
+            optCard.Controls.Add(lblIgn);
+            optCard.Controls.Add(_txtIgnored);
+            optCard.Controls.Add(lblIgnHint);
+            optCard.Controls.Add(btnSave);
+
+            tab.Controls.Add(hdr);
+            tab.Controls.Add(hdrSub);
+            tab.Controls.Add(hdrDiv);
+            tab.Controls.Add(storeCard);
+            tab.Controls.Add(optCard);
+
+            tab.Resize += (s, e) =>
+            {
+                int w = tab.Width - 56;
+                if (w < 100) return;
+                hdrDiv.Width = storeCard.Width = optCard.Width = w;
+                _txtMapsDir.Width = Math.Max(200, w - 146);
+                btnBrowse.Left = _txtMapsDir.Width + 28;
+                _txtIgnored.Width = Math.Max(200, w - 520);
+            };
+
+            return tab;
+        }
+
+        // ── Maps Tab ─────────────────────────────────────────────────────────────
+        Panel BuildMapsTab()
+        {
+            var tab = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = new Padding(28, 22, 28, 24), Visible = false };
+
+            var hdr = new Label { Text = "Registered Maps", ForeColor = Theme.TextPri, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 16f, FontStyle.Bold), AutoSize = true, Left = 0, Top = 0 };
+            var hdrSub = new Label { Text = "Every Roblox place mapped and isolated in your local workspace",
+                ForeColor = Theme.TextMuted, BackColor = Color.Transparent, Font = new Font("Segoe UI", 9f),
+                AutoSize = true, Left = 0, Top = 30 };
+            var hdrDiv = new Panel { BackColor = Theme.CardBorder, Height = 1, Left = 0, Top = 56, Width = 1000 };
+
+            var mapsCard = new ModernCard { Left = 0, Top = 70, Height = 520, Width = 1000, CornerRadius = 10 };
+            var lblMapsSec = new Label { Text = "SYNCED PLACES REPOSITORY", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
+
+            // Table Header Bar
+            var tblHeader = new Panel { Left = 18, Top = 34, Height = 30, Width = 964, BackColor = Color.FromArgb(14, 18, 27) };
+            var th1 = new Label { Text = "PLACE NAME", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 12, Top = 7, AutoSize = true };
+            var th2 = new Label { Text = "PLACE ID", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 280, Top = 7, AutoSize = true };
+            var th3 = new Label { Text = "FOLDER NAME", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 440, Top = 7, AutoSize = true };
+            var th4 = new Label { Text = "LAST SYNCED", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 730, Top = 7, AutoSize = true };
+            tblHeader.Controls.Add(th1);
+            tblHeader.Controls.Add(th2);
+            tblHeader.Controls.Add(th3);
+            tblHeader.Controls.Add(th4);
+
+            _mapsListPanel = new Panel { Left = 18, Top = 64, Width = 964, Height = 430, BackColor = Theme.CardBg, AutoScroll = true };
+
+            mapsCard.Controls.Add(lblMapsSec);
+            mapsCard.Controls.Add(tblHeader);
+            mapsCard.Controls.Add(_mapsListPanel);
+
+            tab.Controls.Add(hdr);
+            tab.Controls.Add(hdrSub);
+            tab.Controls.Add(hdrDiv);
+            tab.Controls.Add(mapsCard);
+
+            tab.Resize += (s, e) =>
+            {
+                int w = tab.Width - 56;
+                if (w < 100) return;
+                hdrDiv.Width = mapsCard.Width = w;
+                tblHeader.Width = _mapsListPanel.Width = w - 36;
+                mapsCard.Height = tab.Height - 96;
+                _mapsListPanel.Height = mapsCard.Height - 74;
+            };
+
+            return tab;
+        }
+
+        // ── Tab Switching ────────────────────────────────────────────────────────
+        void ShowTab(int idx)
+        {
+            _tabDash.Visible     = idx == 0;
+            _tabSettings.Visible = idx == 1;
+            _tabMaps.Visible     = idx == 2;
+
+            _btnNavDash.IsActive     = idx == 0;
+            _btnNavSettings.IsActive = idx == 1;
+            _btnNavMaps.IsActive     = idx == 2;
+
+            _btnNavDash.Invalidate();
+            _btnNavSettings.Invalidate();
+            _btnNavMaps.Invalidate();
+
+            if (idx == 1) LoadSettings();
+            if (idx == 2) RefreshMaps();
+        }
+
+        // ── HTTP API ─────────────────────────────────────────────────────────────
+        void ApiGet(string path, Action<string> callback)
         {
             try
             {
-                string exeName = Path.GetFileName(Application.ExecutablePath);
-                // 11001 = IE11 edge mode  (11000 = IE11 compat)
-                const int IE11_EDGE = 11001;
-
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(
-                    @"SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION",
-                    writable: true) ?? Registry.CurrentUser.CreateSubKey(
-                    @"SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION"))
+                var wc = new WebClient();
+                wc.DownloadStringCompleted += (s, e) =>
                 {
-                    if (key != null)
-                        key.SetValue(exeName, IE11_EDGE, RegistryValueKind.DWord);
-                }
+                    if (e.Error == null && callback != null)
+                        BeginInvoke(new Action(() => callback(e.Result)));
+                    wc.Dispose();
+                };
+                wc.DownloadStringAsync(new Uri(_serverUrl + path));
             }
-            catch { /* best-effort */ }
+            catch { }
         }
 
+        void ApiPost(string path, string json, Action<string> callback)
+        {
+            try
+            {
+                var wc = new WebClient();
+                wc.Headers[HttpRequestHeader.ContentType] = "application/json";
+                wc.UploadStringCompleted += (s, e) =>
+                {
+                    if (callback != null)
+                        BeginInvoke(new Action(() => callback(e.Error == null ? e.Result : null)));
+                    wc.Dispose();
+                };
+                wc.UploadStringAsync(new Uri(_serverUrl + path), "POST", json);
+            }
+            catch { }
+        }
+
+        // ── Toast Notification ───────────────────────────────────────────────────
+        Panel _toastPanel;
+        Label _toastText;
+        Timer _toastTimer;
+
+        void Toast(string msg, bool ok = false)
+        {
+            if (_toastPanel == null)
+            {
+                _toastPanel = new ModernCard { CornerRadius = 8, Height = 40, Width = 280, Visible = false };
+                _toastText = new Label
+                {
+                    Dock = DockStyle.Fill,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                    ForeColor = Theme.TextPri
+                };
+                _toastPanel.Controls.Add(_toastText);
+                Controls.Add(_toastPanel);
+                _toastPanel.BringToFront();
+
+                _toastTimer = new Timer { Interval = 3500 };
+                _toastTimer.Tick += (s, e) => { _toastTimer.Stop(); _toastPanel.Visible = false; };
+            }
+
+            _toastText.Text = msg;
+            _toastText.ForeColor = ok ? Theme.GreenDot : Theme.TextPri;
+            _toastPanel.Width = Math.Max(220, TextRenderer.MeasureText(msg, _toastText.Font).Width + 40);
+            _toastPanel.Left = Width - _toastPanel.Width - 28;
+            _toastPanel.Top = Height - 78;
+            _toastPanel.Visible = true;
+            _toastTimer.Stop();
+            _toastTimer.Start();
+        }
+
+        void FeedLog(string msg)
+        {
+            string ts = DateTime.Now.ToString("HH:mm:ss");
+            _feedLines.Add(ts + "  " + msg);
+            if (_feedLines.Count > 100) _feedLines.RemoveAt(0);
+
+            if (_activityListBox != null)
+            {
+                _activityListBox.BeginUpdate();
+                _activityListBox.Items.Clear();
+                for (int i = _feedLines.Count - 1; i >= 0; i--)
+                    _activityListBox.Items.Add(_feedLines[i]);
+                _activityListBox.EndUpdate();
+            }
+        }
+
+        // ── Status Poll ──────────────────────────────────────────────────────────
+        void PollStatus()
+        {
+            ApiGet("/api/status", json =>
+            {
+                try
+                {
+                    bool connected = false;
+                    string name = null, pid = null, folder = null, synced = null, mapsDir = null;
+
+                    name     = JsonVal(json, "placeName");
+                    pid      = JsonVal(json, "placeId");
+                    folder   = JsonVal(json, "folderName");
+                    synced   = JsonVal(json, "lastSyncedAt");
+                    mapsDir  = JsonVal(json, "mapsDir");
+                    string activeBlock = JsonBlock(json, "activeMap");
+                    if (!string.IsNullOrEmpty(activeBlock) && activeBlock != "null")
+                    {
+                        connected = true;
+                        name   = JsonVal(activeBlock, "placeName");
+                        pid    = JsonVal(activeBlock, "placeId");
+                        folder = JsonVal(activeBlock, "folderName");
+                        synced = JsonVal(activeBlock, "lastSyncedAt");
+                    }
+
+                    _sbDot.BackColor = connected ? Theme.GreenDot : Color.Gray;
+                    _sbDot.Invalidate();
+                    _lblStatus.Text  = connected ? "Connected" : "Ready";
+                    _connPulseDot.BackColor = connected ? Theme.GreenDot : Color.Gray;
+                    _connPulseDot.Invalidate();
+
+                    if (connected)
+                    {
+                        _lblPlaceName.Text    = name ?? "Unnamed Place";
+                        _lblPlaceName.ForeColor = Theme.TextPri;
+                        _lblPlaceId.Text     = pid ?? "-";
+                        _lblFolder.Text      = folder ?? "-";
+
+                        if (!string.IsNullOrEmpty(synced) && synced != "null")
+                        {
+                            try
+                            {
+                                var dt = DateTime.Parse(synced).ToLocalTime();
+                                _lblSynced.Text = dt.ToString("HH:mm:ss");
+                            }
+                            catch { _lblSynced.Text = synced; }
+                        }
+                        else _lblSynced.Text = "Never";
+
+                        if (pid != _lastPlaceId)
+                        {
+                            FeedLog("Connected to \"" + (name ?? "Unnamed") + "\" (ID " + pid + ")");
+                            _lastPlaceId = pid;
+                        }
+                    }
+                    else
+                    {
+                        _lblPlaceName.Text     = "Waiting for Roblox Studio...";
+                        _lblPlaceName.ForeColor = Theme.TextMuted;
+                        _lblPlaceId.Text = _lblFolder.Text = "\u2014";
+                        _lblSynced.Text = "Never";
+                        _lastPlaceId = null;
+                    }
+
+                    if (!string.IsNullOrEmpty(mapsDir) && mapsDir != "null")
+                        _lblMapsDir.Text = "Active Target: " + mapsDir;
+                }
+                catch { }
+            });
+        }
+
+        // ── Load Settings ────────────────────────────────────────────────────────
+        void LoadSettings()
+        {
+            ApiGet("/api/settings", json =>
+            {
+                try
+                {
+                    string md  = JsonVal(json, "mapsDir");
+                    string cmd = JsonVal(json, "currentMapsDir");
+                    string im  = JsonVal(json, "importModels");
+                    string il  = JsonVal(json, "importModelLocations");
+                    string gd  = JsonVal(json, "groupDuplicates");
+                    string dt  = JsonVal(json, "duplicateThreshold");
+                    string ns  = JsonVal(json, "ignoredModelNames");
+
+                    if (!string.IsNullOrEmpty(md))  _txtMapsDir.Value = md;
+                    if (!string.IsNullOrEmpty(cmd)) _lblMapsDir.Text  = "Active Target: " + cmd;
+                    if (!string.IsNullOrEmpty(im))  _chkModels.Checked    = im == "true" || im == "True";
+                    if (!string.IsNullOrEmpty(il))  _chkLocations.Checked = il == "true" || il == "True";
+                    if (!string.IsNullOrEmpty(gd))  _chkDups.Checked      = gd == "true" || gd == "True";
+                    if (!string.IsNullOrEmpty(dt))  _txtThreshold.Value   = dt;
+
+                    if (!string.IsNullOrEmpty(ns) && ns.StartsWith("["))
+                    {
+                        var items = new List<string>();
+                        bool inStr = false; var cur = new StringBuilder();
+                        foreach (char ch in ns)
+                        {
+                            if (ch == '"') { if (inStr && cur.Length > 0) items.Add(cur.ToString()); cur.Clear(); inStr = !inStr; }
+                            else if (inStr) cur.Append(ch);
+                        }
+                        _txtIgnored.Value = string.Join(", ", items.ToArray());
+                    }
+                }
+                catch { }
+            });
+        }
+
+        // ── Save Settings ────────────────────────────────────────────────────────
+        void SaveSettings()
+        {
+            string md = _txtMapsDir.Value.Trim();
+            if (string.IsNullOrEmpty(md)) md = "./maps";
+            string[] parts = _txtIgnored.Value.Split(',');
+            var names = new List<string>();
+            foreach (var p in parts) { string t = p.Trim(); if (t.Length > 0) names.Add("\"" + t + "\""); }
+            int thresh = 5;
+            int.TryParse(_txtThreshold.Value.Trim(), out thresh);
+
+            string payload = "{" +
+                "\"mapsDir\":\"" + md.Replace("\\", "\\\\") + "\"," +
+                "\"importModels\":" + (_chkModels.Checked ? "true" : "false") + "," +
+                "\"importModelLocations\":" + (_chkLocations.Checked ? "true" : "false") + "," +
+                "\"groupDuplicates\":" + (_chkDups.Checked ? "true" : "false") + "," +
+                "\"duplicateThreshold\":" + thresh + "," +
+                "\"ignoredModelNames\":[" + string.Join(",", names.ToArray()) + "]" +
+                "}";
+
+            ApiPost("/api/settings", payload, r =>
+            {
+                if (r != null)
+                {
+                    string cmd = JsonVal(r, "currentMapsDir");
+                    if (!string.IsNullOrEmpty(cmd)) _lblMapsDir.Text = "Active Target: " + cmd;
+                    Toast("Configuration saved successfully.", true);
+                    FeedLog("Settings saved. Maps directory: " + md);
+                    PollStatus();
+                }
+                else Toast("Failed to save configuration.");
+            });
+        }
+
+        // ── Browse Folder ────────────────────────────────────────────────────────
+        void BrowseFolder()
+        {
+            Toast("Opening folder picker...");
+            ApiPost("/api/browse-folder", "{}", r =>
+            {
+                if (r == null) { Toast("Browse folder failed."); return; }
+                string sp = JsonVal(r, "selectedPath");
+                string ok = JsonVal(r, "success");
+                string cn = JsonVal(r, "cancelled");
+                if (ok == "true" && !string.IsNullOrEmpty(sp) && sp != "null")
+                {
+                    _txtMapsDir.Value = sp;
+                    _lblMapsDir.Text = "Active Target: " + sp;
+                    Toast("Storage folder set: " + sp, true);
+                    FeedLog("Maps directory updated: " + sp);
+                }
+                else if (cn == "true") Toast("Folder selection cancelled.");
+                else Toast("Browse failed.");
+            });
+        }
+
+        // ── Refresh Maps ─────────────────────────────────────────────────────────
+        void RefreshMaps()
+        {
+            ApiGet("/api/maps", json =>
+            {
+                try
+                {
+                    _mapsListPanel.Controls.Clear();
+                    string activePid = JsonVal(json, "activePlaceId");
+                    string mapsBlock = JsonBlock(json, "maps");
+                    if (string.IsNullOrEmpty(mapsBlock) || mapsBlock == "null" || mapsBlock == "{}")
+                    {
+                        var empty = new Label { Text = "No maps registered yet. Open a place in Roblox Studio to begin.",
+                            ForeColor = Theme.TextMuted, BackColor = Color.Transparent, Font = new Font("Segoe UI", 9.5f),
+                            Left = 20, Top = 20, AutoSize = true };
+                        _mapsListPanel.Controls.Add(empty);
+                        return;
+                    }
+
+                    int y = 0;
+                    var entries = SplitMapEntries(mapsBlock);
+                    foreach (var entry in entries)
+                    {
+                        string pname  = JsonVal(entry, "placeName");
+                        string pid    = JsonVal(entry, "placeId");
+                        string folder = JsonVal(entry, "folderName");
+                        string lsync  = JsonVal(entry, "lastSyncedAt");
+                        bool isActive = !string.IsNullOrEmpty(pid) && pid == activePid;
+
+                        var row = new Panel
+                        {
+                            Left = 0, Top = y, Width = _mapsListPanel.Width, Height = 48,
+                            BackColor = isActive ? Color.FromArgb(20, 26, 40) : (y % 96 == 0 ? Color.FromArgb(16, 20, 30) : Color.FromArgb(14, 18, 27))
+                        };
+
+                        var lName = new Label { Text = pname ?? "Unnamed",
+                            ForeColor = isActive ? Theme.TextPri : Theme.TextSec,
+                            BackColor = Color.Transparent, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                            Left = 14, Top = 14, Width = 250, Height = 20 };
+
+                        var lPid = new Label { Text = pid ?? "-",
+                            ForeColor = Color.FromArgb(248, 113, 113),
+                            BackColor = Color.FromArgb(10, 13, 20),
+                            Font = new Font("Consolas", 9f),
+                            Left = 280, Top = 13, Width = 140, Height = 22, TextAlign = ContentAlignment.MiddleLeft,
+                            Padding = new Padding(8, 0, 0, 0) };
+
+                        var lFolder = new Label { Text = folder ?? "-",
+                            ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
+                            Font = new Font("Consolas", 8.5f), Left = 440, Top = 15, Width = 270, Height = 18 };
+
+                        string syncText = "Never";
+                        if (!string.IsNullOrEmpty(lsync) && lsync != "null")
+                        {
+                            try { syncText = DateTime.Parse(lsync).ToLocalTime().ToString("MM/dd HH:mm"); } catch { }
+                        }
+                        var lSync = new Label { Text = syncText, ForeColor = Theme.TextMuted,
+                            BackColor = Color.Transparent, Font = new Font("Segoe UI", 8.5f),
+                            Left = 730, Top = 15, Width = 110, Height = 18 };
+
+                        string capturedFolder = folder ?? "";
+                        var btnOpen = new ModernButton("Open", false, 5)
+                        { Width = 64, Height = 28, Left = _mapsListPanel.Width - 84, Top = 10 };
+                        btnOpen.Click += (s, e) =>
+                            ApiPost("/api/open-folder", "{\"folderName\":\"" + capturedFolder.Replace("\\", "\\\\") + "\"}", r => Toast("Opened " + capturedFolder, true));
+
+                        row.Controls.Add(lName);
+                        row.Controls.Add(lPid);
+                        row.Controls.Add(lFolder);
+                        row.Controls.Add(lSync);
+                        row.Controls.Add(btnOpen);
+
+                        row.Paint += (s, e) => {
+                            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                            using (var pen = new Pen(Theme.CardBorder, 1f))
+                                e.Graphics.DrawLine(pen, 0, row.Height - 1, row.Width, row.Height - 1);
+                        };
+
+                        _mapsListPanel.Controls.Add(row);
+                        y += 48;
+                    }
+                    _mapsListPanel.Height = Math.Max(y, 48);
+                }
+                catch { }
+            });
+        }
+
+        // ── JSON Parsers ─────────────────────────────────────────────────────────
+        static string JsonVal(string json, string key)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            string q = "\"" + key + "\"";
+            int ki = json.IndexOf(q);
+            if (ki < 0) return null;
+            int ci = json.IndexOf(':', ki + q.Length);
+            if (ci < 0) return null;
+            int vi = ci + 1;
+            while (vi < json.Length && json[vi] == ' ') vi++;
+            if (vi >= json.Length) return null;
+            if (json[vi] == '"')
+            {
+                int end = vi + 1;
+                while (end < json.Length && !(json[end] == '"' && json[end - 1] != '\\')) end++;
+                return json.Substring(vi + 1, end - vi - 1);
+            }
+            int ve = vi;
+            while (ve < json.Length && json[ve] != ',' && json[ve] != '}' && json[ve] != ']' && json[ve] != '\n') ve++;
+            return json.Substring(vi, ve - vi).Trim();
+        }
+
+        static string JsonBlock(string json, string key)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            string q = "\"" + key + "\"";
+            int ki = json.IndexOf(q);
+            if (ki < 0) return null;
+            int ci = json.IndexOf(':', ki + q.Length);
+            if (ci < 0) return null;
+            int vi = ci + 1;
+            while (vi < json.Length && json[vi] == ' ') vi++;
+            if (vi >= json.Length) return null;
+            char open = json[vi];
+            char close = open == '{' ? '}' : (open == '[' ? ']' : '\0');
+            if (close == '\0') return null;
+            int depth = 0, i = vi;
+            while (i < json.Length) { if (json[i] == open) depth++; else if (json[i] == close) { depth--; if (depth == 0) return json.Substring(vi, i - vi + 1); } i++; }
+            return null;
+        }
+
+        static List<string> SplitMapEntries(string mapsJson)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrEmpty(mapsJson) || mapsJson.Length < 2) return result;
+            int i = 1;
+            while (i < mapsJson.Length)
+            {
+                while (i < mapsJson.Length && mapsJson[i] != '"') i++;
+                if (i >= mapsJson.Length) break;
+                i++;
+                while (i < mapsJson.Length && mapsJson[i] != '"') i++;
+                i++;
+                while (i < mapsJson.Length && mapsJson[i] != '{') i++;
+                if (i >= mapsJson.Length) break;
+                int depth = 0, start = i;
+                while (i < mapsJson.Length)
+                {
+                    if (mapsJson[i] == '{') depth++;
+                    else if (mapsJson[i] == '}') { depth--; if (depth == 0) { result.Add(mapsJson.Substring(start, i - start + 1)); i++; break; } }
+                    i++;
+                }
+            }
+            return result;
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════
+    //  Entry Point
+    // ════════════════════════════════════════════════════════════════════════════
+    static class Program
+    {
         [STAThread]
         static int Main(string[] args)
         {
-            // Must be called BEFORE WebBrowser is instantiated
-            SetBrowserEmulationMode();
-
             string nodePath = FindNode();
-            string binJs = FindBin();
+            string binJs    = FindBin();
 
             if (string.IsNullOrEmpty(nodePath) || string.IsNullOrEmpty(binJs))
             {
-                MessageBox.Show(
-                    "Node.js or BloxSync files could not be found.\nPlease ensure Node.js is installed.",
-                    "BloxSync",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information
-                );
+                MessageBox.Show("Node.js or BloxSync files could not be found.\nPlease ensure Node.js is installed.",
+                    "BloxSync", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return 1;
             }
 
@@ -64,15 +1243,14 @@ namespace BloxSync
             Process server = null;
             try
             {
-                var psi = new ProcessStartInfo
+                server = Process.Start(new ProcessStartInfo
                 {
                     FileName = nodePath,
                     Arguments = "\"" + binJs + "\" serve",
                     WorkingDirectory = exeDir,
                     UseShellExecute = false,
                     CreateNoWindow = true
-                };
-                server = Process.Start(psi);
+                });
             }
             catch (Exception ex)
             {
@@ -80,52 +1258,16 @@ namespace BloxSync
                 return 1;
             }
 
-            // Give Node a moment to bind the port
             System.Threading.Thread.Sleep(1500);
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            Form form = new Form
-            {
-                Text = "BloxSync - Studio & IDE Bridge",
-                Width = 1100,
-                Height = 740,
-                StartPosition = FormStartPosition.CenterScreen,
-                BackColor = Color.FromArgb(10, 12, 16),
-                MinimumSize = new Size(860, 600)
-            };
-
-            try { form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
-            catch { }
-
-            WebBrowser browser = new WebBrowser
-            {
-                Dock = DockStyle.Fill,
-                IsWebBrowserContextMenuEnabled = false,
-                WebBrowserShortcutsEnabled = false,
-                ScriptErrorsSuppressed = true,
-                AllowNavigation = true,
-                AllowWebBrowserDrop = false
-            };
-
-            // Navigate with cache-bust token so stale HTML is never shown
-            string url = "http://127.0.0.1:38888/?t=" + DateTime.UtcNow.Ticks;
-            browser.Navigate(url);
-
-            form.Controls.Add(browser);
-
-            form.FormClosing += (s, e) =>
-            {
-                try { if (server != null && !server.HasExited) server.Kill(); }
-                catch { }
-            };
-
+            var form = new MainForm();
+            form.FormClosing += (s, e) => { try { if (server != null && !server.HasExited) server.Kill(); } catch { } };
             Application.Run(form);
 
-            try { if (server != null && !server.HasExited) server.Kill(); }
-            catch { }
-
+            try { if (server != null && !server.HasExited) server.Kill(); } catch { }
             return 0;
         }
 
@@ -134,37 +1276,27 @@ namespace BloxSync
             string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
             string p1 = Path.Combine(exeDir, "bin", "bloxsync.js");
             if (File.Exists(p1)) return p1;
-
             DirectoryInfo parent = Directory.GetParent(exeDir);
-            if (parent != null)
-            {
-                string p2 = Path.Combine(parent.FullName, "bin", "bloxsync.js");
-                if (File.Exists(p2)) return p2;
-            }
+            if (parent != null) { string p2 = Path.Combine(parent.FullName, "bin", "bloxsync.js"); if (File.Exists(p2)) return p2; }
             return null;
         }
 
         static string FindNode()
         {
-            string pathEnv = Environment.GetEnvironmentVariable("PATH");
-            if (!string.IsNullOrEmpty(pathEnv))
+            string env = Environment.GetEnvironmentVariable("PATH") ?? "";
+            foreach (string p in env.Split(';'))
             {
-                foreach (string p in pathEnv.Split(';'))
-                {
-                    if (string.IsNullOrWhiteSpace(p)) continue;
-                    string candidate = Path.Combine(p.Trim(), "node.exe");
-                    if (File.Exists(candidate)) return candidate;
-                }
+                if (string.IsNullOrWhiteSpace(p)) continue;
+                string c = Path.Combine(p.Trim(), "node.exe");
+                if (File.Exists(c)) return c;
             }
-
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string portable = Path.Combine(localAppData, "Programs", "node", "node-v20.18.0-win-x64", "node.exe");
-            if (File.Exists(portable)) return portable;
-
-            string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string standard = Path.Combine(progFiles, "nodejs", "node.exe");
-            if (File.Exists(standard)) return standard;
-
+            string lad = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string pf  = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string[] candidates = {
+                Path.Combine(lad, "Programs", "node", "node-v20.18.0-win-x64", "node.exe"),
+                Path.Combine(pf, "nodejs", "node.exe")
+            };
+            foreach (string c in candidates) if (File.Exists(c)) return c;
             return null;
         }
     }
