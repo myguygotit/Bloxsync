@@ -63,7 +63,26 @@ class MapManager {
       
       mapRecord.lastDetectedAt = new Date().toISOString();
       if (placeName && placeName !== 'Roblox_Place' && mapRecord.placeName !== placeName) {
+        const oldFolderName = mapRecord.folderName;
         mapRecord.placeName = placeName;
+        // If the folder was named with a generic placeholder like Place8 or Roblox_Place, upgrade to real name
+        if (oldFolderName && (oldFolderName.startsWith('Place') || oldFolderName.startsWith('Roblox_Place'))) {
+          const cleanName = sanitizeName(placeName);
+          const newFolderName = `${cleanName}__${rawPlaceId}`;
+          const oldPath = path.join(this.mapsDir, oldFolderName);
+          const newPath = path.join(this.mapsDir, newFolderName);
+          if (fs.existsSync(oldPath) && !fs.existsSync(newPath)) {
+            try {
+              fs.renameSync(oldPath, newPath);
+              mapRecord.folderName = newFolderName;
+              console.log(`[MapManager] Renamed map folder from "${oldFolderName}" to "${newFolderName}"`);
+            } catch (err) {
+              console.warn(`[MapManager] Could not rename map folder:`, err.message);
+            }
+          } else if (fs.existsSync(newPath)) {
+            mapRecord.folderName = newFolderName;
+          }
+        }
       }
       mapRecord.placeVersion = placeVersion;
       mapRecord.universeId = universeId;
