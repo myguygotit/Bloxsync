@@ -12,7 +12,7 @@ using System.Collections.Generic;
 
 [assembly: AssemblyTitle("BloxSync")]
 [assembly: AssemblyDescription("Roblox Studio Synchronization Bridge")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace BloxSync
 {
@@ -21,16 +21,15 @@ namespace BloxSync
     // ════════════════════════════════════════════════════════════════════════════
     static class Theme
     {
-        public static readonly Color Bg           = Color.FromArgb(12, 14, 21);
-        public static readonly Color SidebarBg    = Color.FromArgb(16, 19, 29);
-        public static readonly Color CardBg       = Color.FromArgb(20, 24, 36);
-        public static readonly Color CardBorder   = Color.FromArgb(32, 39, 58);
-        public static readonly Color CardHover    = Color.FromArgb(24, 29, 44);
+        public static readonly Color Bg           = Color.FromArgb(11, 13, 20);
+        public static readonly Color SidebarBg    = Color.FromArgb(15, 18, 27);
+        public static readonly Color CardBg       = Color.FromArgb(19, 23, 34);
+        public static readonly Color CardBorder   = Color.FromArgb(32, 40, 58);
+        public static readonly Color RowAlt       = Color.FromArgb(16, 20, 30);
 
         public static readonly Color RedPrimary   = Color.FromArgb(220, 38, 38);
         public static readonly Color RedHover     = Color.FromArgb(239, 68, 68);
         public static readonly Color RedPressed   = Color.FromArgb(185, 28, 28);
-        public static readonly Color RedGlow      = Color.FromArgb(50, 239, 68, 68);
 
         public static readonly Color GhostBg      = Color.FromArgb(26, 33, 49);
         public static readonly Color GhostBorder  = Color.FromArgb(43, 53, 78);
@@ -38,10 +37,9 @@ namespace BloxSync
 
         public static readonly Color TextPri      = Color.FromArgb(248, 250, 252);
         public static readonly Color TextSec      = Color.FromArgb(148, 163, 184);
-        public static readonly Color TextMuted    = Color.FromArgb(71, 85, 105);
+        public static readonly Color TextMuted    = Color.FromArgb(80, 95, 120);
 
         public static readonly Color GreenDot     = Color.FromArgb(16, 185, 129);
-        public static readonly Color GreenBg      = Color.FromArgb(20, 16, 185, 129);
         public static readonly Color AmberDot     = Color.FromArgb(245, 158, 11);
 
         public static readonly Color InputBg      = Color.FromArgb(9, 11, 16);
@@ -66,7 +64,7 @@ namespace BloxSync
     }
 
     // ════════════════════════════════════════════════════════════════════════════
-    //  Custom UI Controls
+    //  Clean UI Controls (Rock-Solid Painting, Zero Ghosting)
     // ════════════════════════════════════════════════════════════════════════════
 
     class ModernCard : Panel
@@ -79,14 +77,19 @@ namespace BloxSync
             CornerRadius = 10;
             BorderColor = Theme.CardBorder;
             BackColor = Theme.CardBg;
-            Padding = new Padding(18);
             DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            if (Parent != null)
+            {
+                using (var bg = new SolidBrush(Parent.BackColor))
+                    e.Graphics.FillRectangle(bg, ClientRectangle);
+            }
+
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (var path = Theme.GetRoundedPath(r, CornerRadius))
             {
@@ -104,7 +107,7 @@ namespace BloxSync
         public int CornerRadius { get; set; }
         bool _hovered, _pressed;
 
-        public ModernButton(string text, bool primary = false, int radius = 7)
+        public ModernButton(string text, bool primary = false, int radius = 6)
         {
             Text = text;
             IsPrimary = primary;
@@ -115,13 +118,7 @@ namespace BloxSync
             Cursor = Cursors.Hand;
             DoubleBuffered = true;
             SetStyle(ControlStyles.Selectable, false);
-            UpdateColors();
-        }
-
-        void UpdateColors()
-        {
-            ForeColor = Theme.TextPri;
-            BackColor = Color.Transparent;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -133,6 +130,13 @@ namespace BloxSync
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            // Clear parent background cleanly
+            if (Parent != null)
+            {
+                using (var bg = new SolidBrush(Parent.BackColor))
+                    e.Graphics.FillRectangle(bg, ClientRectangle);
+            }
 
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             Color fill, border;
@@ -149,7 +153,7 @@ namespace BloxSync
                 if (_pressed) fill = Theme.CardBg;
                 else if (_hovered) fill = Theme.GhostHover;
                 else fill = Theme.GhostBg;
-                border = _hovered ? Color.FromArgb(60, 75, 105) : Theme.GhostBorder;
+                border = _hovered ? Color.FromArgb(70, 85, 120) : Theme.GhostBorder;
             }
 
             using (var path = Theme.GetRoundedPath(r, CornerRadius))
@@ -160,7 +164,7 @@ namespace BloxSync
                     e.Graphics.DrawPath(pen, path);
             }
 
-            TextRenderer.DrawText(e.Graphics, Text, Font, r, ForeColor,
+            TextRenderer.DrawText(e.Graphics, Text, Font, r, Theme.TextPri,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
     }
@@ -178,9 +182,9 @@ namespace BloxSync
             Font = new Font("Segoe UI", 9.25f, FontStyle.Regular);
             Cursor = Cursors.Hand;
             TextAlign = ContentAlignment.MiddleLeft;
-            Padding = new Padding(34, 0, 0, 0);
             DoubleBuffered = true;
             SetStyle(ControlStyles.Selectable, false);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -191,34 +195,38 @@ namespace BloxSync
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-            var r = new Rectangle(0, 0, Width, Height);
+            // Clear background cleanly to avoid ghost pixels
+            using (var bg = new SolidBrush(Theme.SidebarBg))
+                e.Graphics.FillRectangle(bg, ClientRectangle);
+
+            var r = new Rectangle(6, 2, Width - 12, Height - 4);
 
             if (IsActive)
             {
-                using (var path = Theme.GetRoundedPath(new Rectangle(6, 2, Width - 12, Height - 4), 6))
+                using (var path = Theme.GetRoundedPath(r, 6))
                 using (var brush = new SolidBrush(Color.FromArgb(28, 35, 52)))
                     e.Graphics.FillPath(brush, path);
 
-                // Red indicator bar on the left
+                // Crimson indicator pill on the left
                 using (var barPath = Theme.GetRoundedPath(new Rectangle(6, 7, 3, Height - 14), 1))
                 using (var brush = new SolidBrush(Theme.RedPrimary))
                     e.Graphics.FillPath(brush, barPath);
             }
             else if (_hovered)
             {
-                using (var path = Theme.GetRoundedPath(new Rectangle(6, 2, Width - 12, Height - 4), 6))
+                using (var path = Theme.GetRoundedPath(r, 6))
                 using (var brush = new SolidBrush(Color.FromArgb(22, 27, 40)))
                     e.Graphics.FillPath(brush, path);
             }
 
-            // Bullet icon
+            // Bullet dot icon
             int dotY = Height / 2 - 3;
             Color dotColor = IsActive ? Theme.RedPrimary : (_hovered ? Theme.TextSec : Theme.TextMuted);
             using (var brush = new SolidBrush(dotColor))
                 e.Graphics.FillEllipse(brush, 18, dotY, 6, 6);
 
             Color textCol = IsActive ? Theme.TextPri : (_hovered ? Theme.TextPri : Theme.TextSec);
-            var textRect = new Rectangle(34, 0, Width - 40, Height);
+            var textRect = new Rectangle(34, 0, Width - 42, Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, textRect, textCol,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
@@ -233,8 +241,9 @@ namespace BloxSync
         {
             BackColor = Theme.InputBg;
             Padding = new Padding(10, 6, 10, 6);
-            Height = 32;
+            Height = 34;
             DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
 
             InnerBox = new TextBox
             {
@@ -259,8 +268,13 @@ namespace BloxSync
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            if (Parent != null)
+            {
+                using (var bg = new SolidBrush(Parent.BackColor))
+                    e.Graphics.FillRectangle(bg, ClientRectangle);
+            }
+
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (var path = Theme.GetRoundedPath(r, 6))
             {
@@ -291,6 +305,7 @@ namespace BloxSync
             Cursor = Cursors.Hand;
             DoubleBuffered = true;
             Font = new Font("Segoe UI", 9f);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -301,6 +316,12 @@ namespace BloxSync
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            if (Parent != null)
+            {
+                using (var bg = new SolidBrush(Parent.BackColor))
+                    e.Graphics.FillRectangle(bg, ClientRectangle);
+            }
 
             int boxSize = 16;
             int boxY = (Height - boxSize) / 2;
@@ -315,7 +336,6 @@ namespace BloxSync
                     using (var pen = new Pen(_hovered ? Theme.RedHover : Theme.RedPrimary, 1f))
                         e.Graphics.DrawPath(pen, path);
 
-                    // Checkmark
                     using (var checkPen = new Pen(Color.White, 2f))
                     {
                         checkPen.StartCap = LineCap.Round;
@@ -365,8 +385,8 @@ namespace BloxSync
         {
             SuspendLayout();
             Text = "BloxSync  •  Roblox Studio Synchronization Bridge";
-            Size = new Size(1080, 720);
-            MinimumSize = new Size(880, 600);
+            Size = new Size(1100, 720);
+            MinimumSize = new Size(900, 600);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Theme.Bg;
             DoubleBuffered = true;
@@ -391,12 +411,12 @@ namespace BloxSync
             var sidebar = new Panel
             {
                 Dock = DockStyle.Left,
-                Width = 200,
+                Width = 220,
                 BackColor = Theme.SidebarBg
             };
 
-            // Brand Header
-            var logoPanel = new Panel { Dock = DockStyle.Top, Height = 108, BackColor = Theme.SidebarBg };
+            // Brand Header with circular logo
+            var logoPanel = new Panel { Dock = DockStyle.Top, Height = 120, BackColor = Theme.SidebarBg };
             try
             {
                 string logoPath = Path.Combine(exeDir, "assets", "logo.png");
@@ -407,9 +427,10 @@ namespace BloxSync
                     {
                         Image = Image.FromFile(logoPath),
                         SizeMode = PictureBoxSizeMode.Zoom,
-                        Width = 44, Height = 44,
+                        Width = 52, Height = 52,
                         BackColor = Color.Transparent,
-                        Left = 78, Top = 14
+                        Left = (220 - 52) / 2,
+                        Top = 16
                     };
                     logoPanel.Controls.Add(pb);
                 }
@@ -431,10 +452,10 @@ namespace BloxSync
                 Text = "Roblox Studio Bridge",
                 ForeColor = Theme.TextMuted,
                 BackColor = Color.Transparent,
-                Font = new Font("Segoe UI", 7.5f, FontStyle.Regular),
+                Font = new Font("Segoe UI", 8f),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Dock = DockStyle.Bottom,
-                Height = 18
+                Height = 20
             };
             logoPanel.Controls.Add(lblBrand);
             logoPanel.Controls.Add(lblSub);
@@ -442,18 +463,19 @@ namespace BloxSync
             var divTop = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.CardBorder };
 
             // Nav buttons
-            _btnNavDash     = new NavButton("Dashboard") { Width = 200, Height = 36, IsActive = true };
-            _btnNavSettings = new NavButton("Settings")  { Width = 200, Height = 36 };
-            _btnNavMaps     = new NavButton("Maps")      { Width = 200, Height = 36 };
+            _btnNavDash     = new NavButton("Dashboard") { Width = 204, Height = 36, IsActive = true, Margin = new Padding(8, 2, 8, 2) };
+            _btnNavSettings = new NavButton("Settings")  { Width = 204, Height = 36, Margin = new Padding(8, 2, 8, 2) };
+            _btnNavMaps     = new NavButton("Maps")      { Width = 204, Height = 36, Margin = new Padding(8, 2, 8, 2) };
 
             _btnNavDash.Click     += (s, e) => ShowTab(0);
             _btnNavSettings.Click += (s, e) => ShowTab(1);
             _btnNavMaps.Click     += (s, e) => ShowTab(2);
 
-            var navQuick1 = new NavButton("Reinstall Plugin") { Width = 200, Height = 32 };
-            var navQuick2 = new NavButton("Open Maps Folder") { Width = 200, Height = 32 };
-            var navQuick3 = new NavButton("Open App Folder")  { Width = 200, Height = 32 };
-            var navQuick4 = new NavButton("Desktop Shortcut") { Width = 200, Height = 32 };
+            var navQuick1 = new NavButton("Reinstall Plugin") { Width = 204, Height = 32, Margin = new Padding(8, 2, 8, 2) };
+            var navQuick2 = new NavButton("Open Maps Folder") { Width = 204, Height = 32, Margin = new Padding(8, 2, 8, 2) };
+            var navQuick3 = new NavButton("Open App Folder")  { Width = 204, Height = 32, Margin = new Padding(8, 2, 8, 2) };
+            var navQuick4 = new NavButton("Desktop Shortcut") { Width = 204, Height = 32, Margin = new Padding(8, 2, 8, 2) };
+
             navQuick1.Click += (s, e) => ApiPost("/api/install-plugin", "{}", r => Toast("Studio plugin reinstalled.", true));
             navQuick2.Click += (s, e) => ApiPost("/api/open-folder", "{\"isRoot\":true}", r => Toast("Opened maps directory.", true));
             navQuick3.Click += (s, e) => {
@@ -474,20 +496,20 @@ namespace BloxSync
             };
 
             var lblSecNav = new Label { Text = "NAVIGATION", ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
-                Font = new Font("Segoe UI", 7f, FontStyle.Bold), Padding = new Padding(16, 12, 0, 4), Width = 200, Height = 28 };
+                Font = new Font("Segoe UI", 7f, FontStyle.Bold), Padding = new Padding(16, 12, 0, 4), Width = 220, Height = 28 };
             var lblSecAct = new Label { Text = "ACTIONS", ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
-                Font = new Font("Segoe UI", 7f, FontStyle.Bold), Padding = new Padding(16, 16, 0, 4), Width = 200, Height = 32 };
+                Font = new Font("Segoe UI", 7f, FontStyle.Bold), Padding = new Padding(16, 16, 0, 4), Width = 220, Height = 32 };
 
             // Sidebar footer status
-            var sbFooter = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.FromArgb(13, 16, 24) };
+            var sbFooter = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.FromArgb(12, 14, 22) };
             var sbFootDiv = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.CardBorder };
-            _sbDot = new Panel { Width = 8, Height = 8, BackColor = Color.Gray, Left = 18, Top = 18 };
+            _sbDot = new Panel { Width = 8, Height = 8, BackColor = Color.Gray, Left = 18, Top = 19 };
             _sbDot.Paint += (s, e) => {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 using (var b = new SolidBrush(_sbDot.BackColor)) e.Graphics.FillEllipse(b, 0, 0, 7, 7);
             };
             _lblStatus = new Label { Text = "Connecting...", ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
-                Font = new Font("Segoe UI", 8.5f), Left = 34, Top = 14, Width = 150, Height = 18 };
+                Font = new Font("Segoe UI", 8.5f), Left = 34, Top = 14, Width = 160, Height = 18 };
             sbFooter.Controls.Add(sbFootDiv);
             sbFooter.Controls.Add(_sbDot);
             sbFooter.Controls.Add(_lblStatus);
@@ -499,7 +521,7 @@ namespace BloxSync
                 WrapContents = false,
                 AutoScroll = false,
                 BackColor = Theme.SidebarBg,
-                Padding = new Padding(0, 6, 0, 0)
+                Padding = new Padding(0, 4, 0, 0)
             };
             navFlow.Controls.Add(lblSecNav);
             navFlow.Controls.Add(_btnNavDash);
@@ -550,8 +572,8 @@ namespace BloxSync
             var hdrDiv = new Panel { BackColor = Theme.CardBorder, Height = 1, Left = 0, Top = 56, Width = 1000 };
 
             // Connection banner card
-            var connCard = new ModernCard { Left = 0, Top = 70, Height = 72, Width = 1000, CornerRadius = 10 };
-            _connPulseDot = new Panel { Width = 12, Height = 12, BackColor = Color.Gray, Left = 20, Top = 30 };
+            var connCard = new ModernCard { Left = 0, Top = 70, Height = 74, Width = 1000, CornerRadius = 10 };
+            _connPulseDot = new Panel { Width = 12, Height = 12, BackColor = Color.Gray, Left = 20, Top = 31 };
             _connPulseDot.Paint += (s, e) => {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 using (var b = new SolidBrush(_connPulseDot.BackColor)) e.Graphics.FillEllipse(b, 0, 0, 11, 11);
@@ -563,7 +585,7 @@ namespace BloxSync
                 ForeColor = Theme.TextMuted, BackColor = Color.Transparent, Font = new Font("Segoe UI", 8.5f),
                 Left = 44, Top = 40, Width = 500, Height = 18 };
             var btnOpenFolder = new ModernButton("Open Map Folder", true, 6)
-            { Width = 140, Height = 34, Top = 19, Left = 830 };
+            { Width = 140, Height = 34, Top = 20, Left = 830 };
             btnOpenFolder.Click += (s, e) => ApiPost("/api/open-folder", "{}", r => Toast("Opened map folder.", true));
 
             connCard.Controls.Add(_connPulseDot);
@@ -572,28 +594,35 @@ namespace BloxSync
             connCard.Controls.Add(btnOpenFolder);
 
             // Active place stats card
-            var metaCard = new ModernCard { Left = 0, Top = 156, Height = 100, Width = 1000, CornerRadius = 10 };
+            var metaCard = new ModernCard { Left = 0, Top = 158, Height = 104, Width = 1000, CornerRadius = 10 };
             var lblMetaSec = new Label { Text = "ACTIVE PLACE METRICS", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
 
-            var box1 = MakeStatBox("PLACE ID", out _lblPlaceId, 18);
-            var box2 = MakeStatBox("FOLDER NAME", out _lblFolder, 270);
-            var box3 = MakeStatBox("LAST SYNCED", out _lblSynced, 522);
-            box1.Top = box2.Top = box3.Top = 32;
+            var statsTable = new TableLayoutPanel
+            {
+                Left = 18, Top = 34, Width = 964, Height = 56,
+                ColumnCount = 3, RowCount = 1,
+                BackColor = Color.Transparent
+            };
+            statsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+            statsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+            statsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34f));
+
+            statsTable.Controls.Add(MakeStatBox("PLACE ID", out _lblPlaceId), 0, 0);
+            statsTable.Controls.Add(MakeStatBox("FOLDER NAME", out _lblFolder), 1, 0);
+            statsTable.Controls.Add(MakeStatBox("LAST SYNCED", out _lblSynced), 2, 0);
 
             metaCard.Controls.Add(lblMetaSec);
-            metaCard.Controls.Add(box1);
-            metaCard.Controls.Add(box2);
-            metaCard.Controls.Add(box3);
+            metaCard.Controls.Add(statsTable);
 
             // Activity Log Card
-            var actCard = new ModernCard { Left = 0, Top = 270, Height = 290, Width = 1000, CornerRadius = 10 };
+            var actCard = new ModernCard { Left = 0, Top = 276, Height = 280, Width = 1000, CornerRadius = 10 };
             var lblActSec = new Label { Text = "LIVE ACTIVITY FEED", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
 
             _activityListBox = new ListBox
             {
-                Left = 18, Top = 34, Width = 964, Height = 236,
+                Left = 18, Top = 34, Width = 964, Height = 226,
                 BackColor = Theme.InputBg,
                 ForeColor = Theme.TextSec,
                 BorderStyle = BorderStyle.None,
@@ -617,10 +646,7 @@ namespace BloxSync
                 int w = tab.Width - 56;
                 if (w < 100) return;
                 hdrDiv.Width = connCard.Width = metaCard.Width = actCard.Width = w;
-                int bw = (w - 54) / 3;
-                box1.Width = box2.Width = box3.Width = bw;
-                box2.Left = 18 + bw + 9;
-                box3.Left = 18 + (bw + 9) * 2;
+                statsTable.Width = w - 36;
                 _activityListBox.Width = w - 36;
                 btnOpenFolder.Left = w - 158;
             };
@@ -628,13 +654,13 @@ namespace BloxSync
             return tab;
         }
 
-        Panel MakeStatBox(string title, out Label valueLabel, int left)
+        Panel MakeStatBox(string title, out Label valueLabel)
         {
-            var p = new Panel { Left = left, Width = 240, Height = 52, BackColor = Color.FromArgb(14, 17, 26) };
+            var p = new Panel { Dock = DockStyle.Fill, Height = 52, BackColor = Color.FromArgb(14, 17, 26), Margin = new Padding(0, 0, 8, 0) };
             var lblT = new Label { Text = title, ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7f, FontStyle.Bold), Left = 12, Top = 7, AutoSize = true };
             valueLabel = new Label { Text = "\u2014", ForeColor = Theme.TextPri, BackColor = Color.Transparent,
-                Font = new Font("Consolas", 9.5f, FontStyle.Bold), Left = 12, Top = 24, Width = 220, Height = 20 };
+                Font = new Font("Consolas", 9.5f, FontStyle.Bold), Left = 12, Top = 24, Width = 260, Height = 20 };
             p.Controls.Add(lblT);
             p.Controls.Add(valueLabel);
             p.Paint += (s, e) => {
@@ -653,17 +679,14 @@ namespace BloxSync
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-            // Background
             Color rowBg = (e.Index % 2 == 0) ? Theme.InputBg : Color.FromArgb(11, 14, 21);
             using (var b = new SolidBrush(rowBg))
                 e.Graphics.FillRectangle(b, e.Bounds);
 
-            // Parse timestamp + message
             int splitIdx = text.IndexOf("  ");
             string timePart = splitIdx > 0 ? text.Substring(0, splitIdx) : "";
             string msgPart = splitIdx > 0 ? text.Substring(splitIdx + 2) : text;
 
-            // Draw time in muted slate
             int x = e.Bounds.X + 8;
             if (!string.IsNullOrEmpty(timePart))
             {
@@ -672,7 +695,6 @@ namespace BloxSync
                 x += 74;
             }
 
-            // Determine tag color
             Color msgCol = Theme.TextSec;
             if (msgPart.StartsWith("Connected", StringComparison.OrdinalIgnoreCase)) msgCol = Theme.GreenDot;
             else if (msgPart.StartsWith("Settings", StringComparison.OrdinalIgnoreCase)) msgCol = Theme.AmberDot;
@@ -695,7 +717,7 @@ namespace BloxSync
             var hdrDiv = new Panel { BackColor = Theme.CardBorder, Height = 1, Left = 0, Top = 56, Width = 1000 };
 
             // Storage Card
-            var storeCard = new ModernCard { Left = 0, Top = 70, Height = 112, Width = 1000, CornerRadius = 10 };
+            var storeCard = new ModernCard { Left = 0, Top = 70, Height = 114, Width = 1000, CornerRadius = 10 };
             var lblStoreSec = new Label { Text = "MAPS OUTPUT DIRECTORY", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
 
@@ -712,7 +734,7 @@ namespace BloxSync
             storeCard.Controls.Add(_lblMapsDir);
 
             // Sync Options Card
-            var optCard = new ModernCard { Left = 0, Top = 196, Height = 250, Width = 1000, CornerRadius = 10 };
+            var optCard = new ModernCard { Left = 0, Top = 198, Height = 250, Width = 1000, CornerRadius = 10 };
             var lblOptSec = new Label { Text = "SYNCHRONIZATION OPTIONS", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
 
@@ -779,22 +801,30 @@ namespace BloxSync
                 AutoSize = true, Left = 0, Top = 30 };
             var hdrDiv = new Panel { BackColor = Theme.CardBorder, Height = 1, Left = 0, Top = 56, Width = 1000 };
 
-            var mapsCard = new ModernCard { Left = 0, Top = 70, Height = 520, Width = 1000, CornerRadius = 10 };
+            var mapsCard = new ModernCard { Left = 0, Top = 70, Height = 540, Width = 1000, CornerRadius = 10 };
             var lblMapsSec = new Label { Text = "SYNCED PLACES REPOSITORY", ForeColor = Theme.RedPrimary, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 18, Top = 12, AutoSize = true };
 
-            // Table Header Bar
-            var tblHeader = new Panel { Left = 18, Top = 34, Height = 30, Width = 964, BackColor = Color.FromArgb(14, 18, 27) };
-            var th1 = new Label { Text = "PLACE NAME", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 12, Top = 7, AutoSize = true };
-            var th2 = new Label { Text = "PLACE ID", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 280, Top = 7, AutoSize = true };
-            var th3 = new Label { Text = "FOLDER NAME", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 440, Top = 7, AutoSize = true };
-            var th4 = new Label { Text = "LAST SYNCED", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Left = 730, Top = 7, AutoSize = true };
-            tblHeader.Controls.Add(th1);
-            tblHeader.Controls.Add(th2);
-            tblHeader.Controls.Add(th3);
-            tblHeader.Controls.Add(th4);
+            // Dynamic Table Header using Docking — Zero overlapping guaranteed
+            var tblHeader = new Panel { Left = 18, Top = 34, Height = 32, Width = 964, BackColor = Color.FromArgb(14, 18, 27) };
+            var thAction = new Label { Text = "ACTION", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                Dock = DockStyle.Right, Width = 90, TextAlign = ContentAlignment.MiddleCenter };
+            var thSync   = new Label { Text = "LAST SYNCED", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                Dock = DockStyle.Right, Width = 120, TextAlign = ContentAlignment.MiddleCenter };
+            var thPid    = new Label { Text = "PLACE ID", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                Dock = DockStyle.Right, Width = 140, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0) };
+            var thName   = new Label { Text = "PLACE NAME", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                Dock = DockStyle.Left, Width = 260, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(12, 0, 0, 0) };
+            var thFolder = new Label { Text = "FOLDER NAME", ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0) };
 
-            _mapsListPanel = new Panel { Left = 18, Top = 64, Width = 964, Height = 430, BackColor = Theme.CardBg, AutoScroll = true };
+            tblHeader.Controls.Add(thFolder);
+            tblHeader.Controls.Add(thPid);
+            tblHeader.Controls.Add(thSync);
+            tblHeader.Controls.Add(thAction);
+            tblHeader.Controls.Add(thName);
+
+            _mapsListPanel = new Panel { Left = 18, Top = 68, Width = 964, Height = 450, BackColor = Theme.CardBg, AutoScroll = true };
 
             mapsCard.Controls.Add(lblMapsSec);
             mapsCard.Controls.Add(tblHeader);
@@ -812,7 +842,7 @@ namespace BloxSync
                 hdrDiv.Width = mapsCard.Width = w;
                 tblHeader.Width = _mapsListPanel.Width = w - 36;
                 mapsCard.Height = tab.Height - 96;
-                _mapsListPanel.Height = mapsCard.Height - 74;
+                _mapsListPanel.Height = mapsCard.Height - 78;
             };
 
             return tab;
@@ -872,36 +902,37 @@ namespace BloxSync
         }
 
         // ── Toast Notification ───────────────────────────────────────────────────
-        Panel _toastPanel;
+        ModernCard _toastCard;
         Label _toastText;
         Timer _toastTimer;
 
         void Toast(string msg, bool ok = false)
         {
-            if (_toastPanel == null)
+            if (_toastCard == null)
             {
-                _toastPanel = new ModernCard { CornerRadius = 8, Height = 40, Width = 280, Visible = false };
+                _toastCard = new ModernCard { CornerRadius = 8, Height = 40, Width = 280, Visible = false };
                 _toastText = new Label
                 {
                     Dock = DockStyle.Fill,
                     TextAlign = ContentAlignment.MiddleCenter,
                     Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                    ForeColor = Theme.TextPri
+                    ForeColor = Theme.TextPri,
+                    BackColor = Color.Transparent
                 };
-                _toastPanel.Controls.Add(_toastText);
-                Controls.Add(_toastPanel);
-                _toastPanel.BringToFront();
+                _toastCard.Controls.Add(_toastText);
+                Controls.Add(_toastCard);
+                _toastCard.BringToFront();
 
                 _toastTimer = new Timer { Interval = 3500 };
-                _toastTimer.Tick += (s, e) => { _toastTimer.Stop(); _toastPanel.Visible = false; };
+                _toastTimer.Tick += (s, e) => { _toastTimer.Stop(); _toastCard.Visible = false; };
             }
 
             _toastText.Text = msg;
             _toastText.ForeColor = ok ? Theme.GreenDot : Theme.TextPri;
-            _toastPanel.Width = Math.Max(220, TextRenderer.MeasureText(msg, _toastText.Font).Width + 40);
-            _toastPanel.Left = Width - _toastPanel.Width - 28;
-            _toastPanel.Top = Height - 78;
-            _toastPanel.Visible = true;
+            _toastCard.Width = Math.Max(220, TextRenderer.MeasureText(msg, _toastText.Font).Width + 40);
+            _toastCard.Left = Width - _toastCard.Width - 28;
+            _toastCard.Top = Height - 78;
+            _toastCard.Visible = true;
             _toastTimer.Stop();
             _toastTimer.Start();
         }
@@ -1087,7 +1118,7 @@ namespace BloxSync
             });
         }
 
-        // ── Refresh Maps ─────────────────────────────────────────────────────────
+        // ── Refresh Maps (Rock-Solid Dock Layout) ────────────────────────────────
         void RefreshMaps()
         {
             ApiGet("/api/maps", json =>
@@ -1118,46 +1149,86 @@ namespace BloxSync
 
                         var row = new Panel
                         {
-                            Left = 0, Top = y, Width = _mapsListPanel.Width, Height = 48,
-                            BackColor = isActive ? Color.FromArgb(20, 26, 40) : (y % 96 == 0 ? Color.FromArgb(16, 20, 30) : Color.FromArgb(14, 18, 27))
+                            Dock = DockStyle.Top,
+                            Height = 48,
+                            BackColor = isActive ? Color.FromArgb(22, 28, 42) : (y % 2 == 0 ? Color.FromArgb(17, 21, 31) : Color.FromArgb(14, 18, 27)),
+                            Padding = new Padding(0)
                         };
 
-                        var lName = new Label { Text = pname ?? "Unnamed",
-                            ForeColor = isActive ? Theme.TextPri : Theme.TextSec,
-                            BackColor = Color.Transparent, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                            Left = 14, Top = 14, Width = 250, Height = 20 };
+                        // 1. Open Button (Dock Right)
+                        string capturedFolder = folder ?? "";
+                        var btnOpenContainer = new Panel { Dock = DockStyle.Right, Width = 90, BackColor = Color.Transparent };
+                        var btnOpen = new ModernButton("Open", false, 5)
+                        { Width = 64, Height = 28, Left = 12, Top = 10 };
+                        btnOpen.Click += (s, e) =>
+                            ApiPost("/api/open-folder", "{\"folderName\":\"" + capturedFolder.Replace("\\", "\\\\") + "\"}", r => Toast("Opened " + capturedFolder, true));
+                        btnOpenContainer.Controls.Add(btnOpen);
 
-                        var lPid = new Label { Text = pid ?? "-",
-                            ForeColor = Color.FromArgb(248, 113, 113),
-                            BackColor = Color.FromArgb(10, 13, 20),
-                            Font = new Font("Consolas", 9f),
-                            Left = 280, Top = 13, Width = 140, Height = 22, TextAlign = ContentAlignment.MiddleLeft,
-                            Padding = new Padding(8, 0, 0, 0) };
-
-                        var lFolder = new Label { Text = folder ?? "-",
-                            ForeColor = Theme.TextMuted, BackColor = Color.Transparent,
-                            Font = new Font("Consolas", 8.5f), Left = 440, Top = 15, Width = 270, Height = 18 };
-
+                        // 2. Last Synced (Dock Right)
                         string syncText = "Never";
                         if (!string.IsNullOrEmpty(lsync) && lsync != "null")
                         {
                             try { syncText = DateTime.Parse(lsync).ToLocalTime().ToString("MM/dd HH:mm"); } catch { }
                         }
-                        var lSync = new Label { Text = syncText, ForeColor = Theme.TextMuted,
-                            BackColor = Color.Transparent, Font = new Font("Segoe UI", 8.5f),
-                            Left = 730, Top = 15, Width = 110, Height = 18 };
+                        var lSync = new Label
+                        {
+                            Text = syncText,
+                            ForeColor = Theme.TextMuted,
+                            BackColor = Color.Transparent,
+                            Font = new Font("Segoe UI", 8.5f),
+                            Dock = DockStyle.Right,
+                            Width = 120,
+                            TextAlign = ContentAlignment.MiddleCenter
+                        };
 
-                        string capturedFolder = folder ?? "";
-                        var btnOpen = new ModernButton("Open", false, 5)
-                        { Width = 64, Height = 28, Left = _mapsListPanel.Width - 84, Top = 10 };
-                        btnOpen.Click += (s, e) =>
-                            ApiPost("/api/open-folder", "{\"folderName\":\"" + capturedFolder.Replace("\\", "\\\\") + "\"}", r => Toast("Opened " + capturedFolder, true));
+                        // 3. Place ID badge (Dock Right)
+                        var pidContainer = new Panel { Dock = DockStyle.Right, Width = 140, BackColor = Color.Transparent };
+                        var lPid = new Label
+                        {
+                            Text = pid ?? "-",
+                            ForeColor = Color.FromArgb(248, 113, 113),
+                            BackColor = Color.FromArgb(9, 12, 18),
+                            Font = new Font("Consolas", 8.5f, FontStyle.Bold),
+                            Left = 6, Top = 12, Width = 124, Height = 24,
+                            TextAlign = ContentAlignment.MiddleCenter
+                        };
+                        lPid.Paint += (s, e) => {
+                            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                            using (var pen = new Pen(Theme.CardBorder, 1f))
+                                e.Graphics.DrawRectangle(pen, 0, 0, lPid.Width - 1, lPid.Height - 1);
+                        };
+                        pidContainer.Controls.Add(lPid);
 
-                        row.Controls.Add(lName);
-                        row.Controls.Add(lPid);
+                        // 4. Place Name (Dock Left)
+                        var lName = new Label
+                        {
+                            Text = (pname ?? "Unnamed") + (isActive ? "  [ACTIVE]" : ""),
+                            ForeColor = isActive ? Theme.GreenDot : Theme.TextPri,
+                            BackColor = Color.Transparent,
+                            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                            Dock = DockStyle.Left,
+                            Width = 260,
+                            TextAlign = ContentAlignment.MiddleLeft,
+                            Padding = new Padding(12, 0, 0, 0)
+                        };
+
+                        // 5. Folder Name (Dock Fill)
+                        var lFolder = new Label
+                        {
+                            Text = folder ?? "-",
+                            ForeColor = Theme.TextMuted,
+                            BackColor = Color.Transparent,
+                            Font = new Font("Consolas", 8.5f),
+                            Dock = DockStyle.Fill,
+                            TextAlign = ContentAlignment.MiddleLeft,
+                            Padding = new Padding(10, 0, 0, 0)
+                        };
+
                         row.Controls.Add(lFolder);
+                        row.Controls.Add(pidContainer);
                         row.Controls.Add(lSync);
-                        row.Controls.Add(btnOpen);
+                        row.Controls.Add(btnOpenContainer);
+                        row.Controls.Add(lName);
 
                         row.Paint += (s, e) => {
                             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1165,10 +1236,11 @@ namespace BloxSync
                                 e.Graphics.DrawLine(pen, 0, row.Height - 1, row.Width, row.Height - 1);
                         };
 
+                        // Prepend so newest is at the top
                         _mapsListPanel.Controls.Add(row);
-                        y += 48;
+                        row.BringToFront();
+                        y++;
                     }
-                    _mapsListPanel.Height = Math.Max(y, 48);
                 }
                 catch { }
             });
