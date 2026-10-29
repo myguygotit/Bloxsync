@@ -1,4 +1,26 @@
-﻿function getDashboardHtml() {
+// BloxSync Dashboard — IE11-compatible HTML (no fetch, no CSS vars, no flexbox)
+// Logo is embedded as base64 at build time via assets/logo-base64.txt
+const fs = require('fs');
+const path = require('path');
+
+function getLogoBase64() {
+  const candidates = [
+    path.join(__dirname, '..', 'assets', 'logo-base64.txt'),
+    path.join(__dirname, '..', 'assets', 'logo.png')
+  ];
+  for (const f of candidates) {
+    if (fs.existsSync(f)) {
+      if (f.endsWith('.txt')) return fs.readFileSync(f, 'utf8').trim();
+      return fs.readFileSync(f).toString('base64');
+    }
+  }
+  return '';
+}
+
+function getDashboardHtml() {
+  const logoB64 = getLogoBase64();
+  const logoSrc = logoB64 ? ('data:image/png;base64,' + logoB64) : '/api/logo.png';
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -6,458 +28,622 @@
   <meta charset="utf-8">
   <title>BloxSync - Studio & IDE Bridge</title>
   <style>
+    /* ─── Reset & Base ─────────────────────────────────────── */
     html, body {
-      background-color: #0b0d13;
-      color: #e2e8f0;
-      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
-      margin: 0;
-      padding: 0;
+      background: #0a0c10;
+      color: #dde3ec;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      margin: 0; padding: 0;
       font-size: 13px;
-      line-height: 1.5;
+      line-height: 1.55;
+      height: 100%;
+      overflow: hidden;
     }
-    * {
-      box-sizing: border-box;
-    }
-    .app-container {
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 24px 20px 40px 20px;
-    }
+    * { box-sizing: border-box; }
+    code { font-family: Consolas, 'Courier New', monospace; }
 
-    /* Top Navigation Bar */
-    .header-bar {
+    /* ─── Layout Shell ──────────────────────────────────────── */
+    .shell {
       display: table;
       width: 100%;
-      padding-bottom: 20px;
-      border-bottom: 1px solid #1a202c;
-      margin-bottom: 24px;
+      height: 100%;
+      table-layout: fixed;
     }
-    .header-left {
+    .sidebar {
       display: table-cell;
-      vertical-align: middle;
+      width: 200px;
+      background: #0d1018;
+      border-right: 1px solid #161c2a;
+      vertical-align: top;
+      padding: 0;
     }
-    .header-right {
+    .main {
       display: table-cell;
-      vertical-align: middle;
-      text-align: right;
+      vertical-align: top;
+      overflow-y: auto;
+      height: 100vh;
     }
-    .brand-wrap {
-      display: table;
+    .main-inner {
+      padding: 28px 28px 60px 28px;
+      max-width: 820px;
     }
-    .brand-logo-cell {
-      display: table-cell;
-      vertical-align: middle;
-      padding-right: 14px;
+
+    /* ─── Sidebar Logo & Nav ───────────────────────────────── */
+    .sb-logo {
+      padding: 22px 18px 16px 18px;
+      border-bottom: 1px solid #141a26;
     }
-    .brand-logo {
-      width: 44px;
-      height: 44px;
+    .sb-logo-img {
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
-      border: 2px solid #ef4444;
-      box-shadow: 0 0 16px rgba(239, 68, 68, 0.35);
+      border: 2px solid #dc2626;
       display: block;
+      margin: 0 auto 10px auto;
     }
-    .brand-text-cell {
-      display: table-cell;
-      vertical-align: middle;
-    }
-    .brand-title {
-      font-size: 21px;
+    .sb-logo-name {
+      font-size: 15px;
       font-weight: 700;
-      color: #ffffff;
+      color: #fff;
+      text-align: center;
       letter-spacing: -0.3px;
-      line-height: 1.1;
     }
-    .brand-subtitle {
-      font-size: 12px;
-      color: #94a3b8;
-      margin-top: 3px;
-    }
-
-    /* Status Capsule */
-    .status-capsule {
-      display: inline-block;
-      padding: 5px 14px;
-      border-radius: 20px;
-      font-size: 12px;
-      font-weight: 600;
-      background: #111827;
-      border: 1px solid #1f2937;
-      color: #10b981;
-    }
-    .status-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #10b981;
-      margin-right: 6px;
-      vertical-align: middle;
-      box-shadow: 0 0 8px #10b981;
+    .sb-logo-sub {
+      font-size: 10px;
+      color: #4a5568;
+      text-align: center;
+      margin-top: 2px;
+      line-height: 1.3;
     }
 
-    /* Cards */
-    .card {
-      background-color: #121620;
-      border: 1px solid #1e2638;
-      border-radius: 12px;
-      padding: 22px;
-      margin-bottom: 20px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    .sb-section {
+      padding: 10px 10px 6px 10px;
     }
-    .card-title {
-      font-size: 11px;
+    .sb-section-label {
+      font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 1px;
-      color: #ef4444;
-      margin-bottom: 14px;
-    }
-
-    /* Active Place Hero */
-    .hero-card {
-      background: #131722;
-      border: 1px solid #232c3f;
-      border-radius: 12px;
-      padding: 24px;
-      margin-bottom: 20px;
-      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
-    }
-    .hero-place-name {
-      font-size: 20px;
-      font-weight: 700;
-      color: #ffffff;
-      margin-bottom: 16px;
-      letter-spacing: -0.2px;
-    }
-
-    /* Metadata Table */
-    .meta-table {
-      display: table;
-      width: 100%;
-      margin-bottom: 20px;
-      border-spacing: 12px 0;
-      margin-left: -12px;
-    }
-    .meta-box {
-      display: table-cell;
-      background: #0d1017;
-      border: 1px solid #1c2436;
-      border-radius: 8px;
-      padding: 10px 14px;
-      vertical-align: middle;
-    }
-    .meta-k {
-      font-size: 11px;
-      color: #64748b;
-      text-transform: uppercase;
-      font-weight: 600;
-      letter-spacing: 0.5px;
-      margin-bottom: 3px;
-    }
-    .meta-v {
-      font-size: 13px;
-      font-weight: 600;
-      color: #f1f5f9;
-      font-family: Consolas, 'Segoe UI', monospace;
-    }
-
-    /* Buttons */
-    .btn {
-      display: inline-block;
-      padding: 9px 18px;
-      font-size: 13px;
-      font-weight: 600;
-      border-radius: 7px;
-      border: none;
-      cursor: pointer;
-      text-decoration: none;
-      text-align: center;
-      outline: none;
-      vertical-align: middle;
-      font-family: inherit;
-    }
-    .btn-red {
-      background-color: #dc2626;
-      border: 1px solid #ef4444;
-      color: #ffffff;
-      box-shadow: 0 2px 10px rgba(220, 38, 38, 0.35);
-    }
-    .btn-red:hover {
-      background-color: #b91c1c;
-    }
-    .btn-dark {
-      background-color: #1a2233;
-      border: 1px solid #2a3752;
-      color: #e2e8f0;
-      margin-left: 8px;
-    }
-    .btn-dark:hover {
-      background-color: #243048;
-    }
-    .btn-small {
-      padding: 4px 12px;
-      font-size: 12px;
-      border-radius: 5px;
-    }
-
-    /* Forms & Inputs */
-    .form-group {
-      margin-bottom: 16px;
-    }
-    .form-label {
-      font-size: 12px;
-      font-weight: 600;
-      color: #cbd5e1;
+      color: #374151;
+      padding: 0 8px;
       margin-bottom: 6px;
-      display: block;
     }
-    .form-input {
+    .sb-nav-btn {
+      display: block;
       width: 100%;
-      background-color: #0b0e14;
-      border: 1px solid #232c3f;
-      border-radius: 7px;
       padding: 9px 12px;
-      color: #ffffff;
+      background: transparent;
+      border: none;
+      border-radius: 6px;
+      color: #8898aa;
       font-size: 13px;
-      outline: none;
-      font-family: inherit;
-    }
-    .form-input:focus {
-      border-color: #ef4444;
-    }
-    .form-tip {
-      font-size: 11px;
-      color: #64748b;
-      margin-top: 5px;
-    }
-
-    /* Layout Split */
-    .layout-split {
-      display: table;
-      width: 100%;
-      table-layout: fixed;
-    }
-    .layout-col-left {
-      display: table-cell;
-      width: 50%;
-      vertical-align: top;
-      padding-right: 15px;
-    }
-    .layout-col-right {
-      display: table-cell;
-      width: 50%;
-      vertical-align: top;
-      padding-left: 15px;
-    }
-
-    /* Checkbox list */
-    .checkbox-row {
-      margin-bottom: 12px;
-    }
-    .checkbox-label {
-      display: block;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      text-align: left;
       cursor: pointer;
-      font-size: 13px;
-      color: #cbd5e1;
+      margin-bottom: 2px;
+      outline: none;
     }
-    .checkbox-label input {
+    .sb-nav-btn:hover { background: #131824; color: #dde3ec; }
+    .sb-nav-btn.active { background: #1b2235; color: #fff; font-weight: 600; }
+    .sb-nav-dot {
+      display: inline-block;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #dc2626;
       margin-right: 8px;
       vertical-align: middle;
     }
 
-    /* Tables */
-    .history-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-      text-align: left;
+    .sb-status {
+      padding: 14px 18px;
+      border-top: 1px solid #141a26;
+      position: absolute;
+      bottom: 0;
+      width: 200px;
     }
-    .history-table th {
-      padding: 10px 12px;
-      border-bottom: 1px solid #1f2738;
-      color: #64748b;
-      font-size: 11px;
+    .sb-status-dot {
+      display: inline-block;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .sb-status-dot.offline { background: #ef4444; }
+    .sb-status-text { font-size: 12px; color: #6b7280; vertical-align: middle; }
+
+    /* ─── Page Tabs ────────────────────────────────────────── */
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* ─── Page Header ──────────────────────────────────────── */
+    .page-header {
+      margin-bottom: 22px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #141a26;
+    }
+    .page-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: -0.3px;
+    }
+    .page-sub {
+      font-size: 12px;
+      color: #4a5568;
+      margin-top: 2px;
+    }
+
+    /* ─── Cards ────────────────────────────────────────────── */
+    .card {
+      background: #0f1420;
+      border: 1px solid #1a2236;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .card-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #dc2626;
+      margin-bottom: 14px;
+    }
+
+    /* ─── Hero Place Card ─────────────────────────────────── */
+    .hero-place {
+      font-size: 22px;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 18px;
+      letter-spacing: -0.5px;
+    }
+    .hero-place.waiting { color: #4a5568; font-style: italic; font-size: 16px; }
+
+    /* ─── Meta Row ─────────────────────────────────────────── */
+    .meta-row {
+      display: table;
+      width: 100%;
+      border-spacing: 10px 0;
+      margin: 0 -10px 18px -10px;
+    }
+    .meta-cell {
+      display: table-cell;
+      background: #090c12;
+      border: 1px solid #161e2e;
+      border-radius: 7px;
+      padding: 10px 14px;
+      vertical-align: top;
+    }
+    .meta-label {
+      font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+      color: #374151;
+      margin-bottom: 4px;
     }
-    .history-table td {
-      padding: 12px;
-      border-bottom: 1px solid #161c28;
-      color: #cbd5e1;
+    .meta-value {
+      font-size: 13px;
+      font-weight: 600;
+      color: #e2e8f0;
+      font-family: Consolas, monospace;
+      word-break: break-all;
+    }
+    .meta-value.dim { color: #374151; }
+
+    /* ─── Action Buttons ───────────────────────────────────── */
+    .btn-row { margin-top: 4px; }
+    .btn {
+      display: inline-block;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      outline: none;
+      margin-right: 8px;
+      margin-bottom: 6px;
       vertical-align: middle;
     }
-    .history-table tr:last-child td {
-      border-bottom: none;
+    .btn-red {
+      background: #dc2626;
+      border: 1px solid #ef4444;
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(220,38,38,0.3);
     }
+    .btn-red:hover { background: #b91c1c; }
+    .btn-ghost {
+      background: #121826;
+      border: 1px solid #1e2d42;
+      color: #8898aa;
+    }
+    .btn-ghost:hover { background: #1a2438; color: #dde3ec; }
+    .btn-sm { padding: 5px 11px; font-size: 11px; border-radius: 5px; }
+
+    /* ─── Form Controls ────────────────────────────────────── */
+    .form-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+    }
+    .form-input {
+      width: 100%;
+      background: #080b10;
+      border: 1px solid #1a2236;
+      border-radius: 6px;
+      padding: 9px 12px;
+      color: #dde3ec;
+      font-size: 13px;
+      font-family: Consolas, monospace;
+      outline: none;
+    }
+    .form-input:focus { border-color: #dc2626; }
+    .form-hint {
+      font-size: 11px;
+      color: #374151;
+      margin-top: 5px;
+    }
+    .form-group { margin-bottom: 18px; }
+
+    /* ─── Browse Row ───────────────────────────────────────── */
+    .browse-row { display: table; width: 100%; }
+    .browse-input-cell { display: table-cell; vertical-align: middle; }
+    .browse-btn-cell {
+      display: table-cell;
+      width: 96px;
+      padding-left: 10px;
+      vertical-align: middle;
+    }
+
+    /* ─── Two-Column Settings ──────────────────────────────── */
+    .two-col { display: table; width: 100%; table-layout: fixed; }
+    .col-l { display: table-cell; width: 50%; vertical-align: top; padding-right: 18px; }
+    .col-r { display: table-cell; width: 50%; vertical-align: top; padding-left: 18px; }
+
+    /* ─── Checkbox ─────────────────────────────────────────── */
+    .chk-row { margin-bottom: 12px; }
+    .chk-label { display: block; cursor: pointer; color: #8898aa; font-size: 13px; }
+    .chk-label input { margin-right: 8px; vertical-align: middle; }
+    .chk-label:hover { color: #dde3ec; }
+
+    /* ─── Activity Feed ────────────────────────────────────── */
+    .activity-feed {
+      background: #070a0f;
+      border: 1px solid #111827;
+      border-radius: 8px;
+      height: 200px;
+      overflow-y: auto;
+      padding: 10px 14px;
+      font-family: Consolas, monospace;
+      font-size: 11px;
+    }
+    .feed-line { margin-bottom: 4px; color: #4a5568; }
+    .feed-line .ts { color: #1f2937; margin-right: 8px; }
+    .feed-line .ev-add { color: #10b981; }
+    .feed-line .ev-del { color: #ef4444; }
+    .feed-line .ev-upd { color: #f59e0b; }
+    .feed-line .ev-info { color: #3b82f6; }
+    .feed-line .ev-ok { color: #10b981; }
+    .feed-empty { color: #1f2937; font-style: italic; padding: 4px 0; }
+
+    /* ─── Maps History Table ───────────────────────────────── */
+    .maps-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .maps-table th {
+      padding: 9px 12px;
+      border-bottom: 1px solid #161e2e;
+      color: #374151;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      text-align: left;
+    }
+    .maps-table td {
+      padding: 11px 12px;
+      border-bottom: 1px solid #0f1620;
+      vertical-align: middle;
+    }
+    .maps-table tr:last-child td { border-bottom: none; }
+    .maps-table tr:hover td { background: #0c1018; }
     .badge {
       display: inline-block;
-      background: #0d1017;
-      border: 1px solid #232c3f;
+      background: #090c12;
+      border: 1px solid #1a2236;
       padding: 2px 8px;
       border-radius: 4px;
       font-family: Consolas, monospace;
       color: #f87171;
-      font-size: 12px;
+      font-size: 11px;
+    }
+    .pill-active {
+      display: inline-block;
+      background: rgba(16,185,129,0.1);
+      border: 1px solid #064e3b;
+      color: #10b981;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 20px;
+      margin-left: 6px;
+      vertical-align: middle;
     }
 
-    /* Toast Notification */
-    .toast-box {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background: #161c29;
-      border: 1px solid #ef4444;
-      color: #ffffff;
-      padding: 12px 20px;
+    /* ─── Connection Banner ────────────────────────────────── */
+    .conn-banner {
+      background: #0b1020;
+      border: 1px solid #1a2236;
       border-radius: 8px;
-      font-size: 13px;
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      display: table;
+      width: 100%;
+    }
+    .conn-banner-l { display: table-cell; vertical-align: middle; }
+    .conn-banner-r { display: table-cell; vertical-align: middle; text-align: right; width: 160px; }
+    .conn-status-dot {
+      display: inline-block;
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      background: #10b981;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+    .conn-status-dot.offline { background: #ef4444; }
+    .conn-label { font-size: 13px; font-weight: 600; color: #dde3ec; vertical-align: middle; }
+    .conn-sub { font-size: 11px; color: #374151; margin-top: 2px; }
+
+    /* ─── Toast ────────────────────────────────────────────── */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #0f1420;
+      border: 1px solid #1e2d42;
+      color: #dde3ec;
+      padding: 11px 18px;
+      border-radius: 8px;
+      font-size: 12px;
       font-weight: 600;
       display: none;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7);
       z-index: 9999;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.7);
+      max-width: 320px;
     }
+    .toast.success { border-color: #065f46; color: #6ee7b7; }
+    .toast.error { border-color: #7f1d1d; color: #fca5a5; }
+
+    /* ─── Scrollbar ─────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #0a0c10; }
+    ::-webkit-scrollbar-thumb { background: #1a2236; border-radius: 3px; }
   </style>
 </head>
 <body>
-  <div class="app-container">
-    
-    <!-- Top Header Bar -->
-    <div class="header-bar">
-      <div class="header-left">
-        <div class="brand-wrap">
-          <div class="brand-logo-cell">
-            <img class="brand-logo" src="data:image/png;base64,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" alt="Logo" onerror="this.style.display='none'">
-          </div>
-          <div class="brand-text-cell">
-            <div class="brand-title">BloxSync</div>
-            <div class="brand-subtitle">Roblox Studio Synchronization Bridge</div>
-          </div>
-        </div>
-      </div>
-      <div class="header-right">
-        <div class="status-capsule">
-          <span class="status-dot"></span>
-          <span id="txtStatus">Ready</span>
-        </div>
-      </div>
-    </div>
+  <div class="shell">
 
-    <!-- Active Map Hero -->
-    <div class="hero-card">
-      <div class="card-title">Current Active Place</div>
-      <div class="hero-place-name" id="lblPlaceName">Waiting for Roblox Studio...</div>
-
-      <div class="meta-table">
-        <div class="meta-box">
-          <div class="meta-k">Place ID</div>
-          <div class="meta-v" id="lblPlaceId">-</div>
-        </div>
-        <div class="meta-box">
-          <div class="meta-k">Active Folder</div>
-          <div class="meta-v" id="lblFolderName">-</div>
-        </div>
-        <div class="meta-box">
-          <div class="meta-k">Last Synced</div>
-          <div class="meta-v" id="lblLastSynced">Never</div>
-        </div>
+    <!-- ── Sidebar ──────────────────────────────────────── -->
+    <div class="sidebar">
+      <div class="sb-logo">
+        <img class="sb-logo-img" src="${logoSrc}" alt="BloxSync" onerror="this.style.display='none'">
+        <div class="sb-logo-name">BloxSync</div>
+        <div class="sb-logo-sub">Studio &amp; IDE Bridge</div>
       </div>
 
-      <div>
-        <button class="btn btn-red" onclick="openActiveFolder()">Open Map Folder</button>
-        <button class="btn btn-dark" onclick="openMapsRoot()">View All Maps</button>
-        <button class="btn btn-dark" onclick="reinstallPlugin()">Reinstall Studio Plugin</button>
+      <div class="sb-section">
+        <div class="sb-section-label">Navigation</div>
+        <button class="sb-nav-btn active" id="navDashboard" onclick="showTab('dashboard')">
+          <span class="sb-nav-dot"></span>Dashboard
+        </button>
+        <button class="sb-nav-btn" id="navSettings" onclick="showTab('settings')">
+          <span class="sb-nav-dot"></span>Settings
+        </button>
+        <button class="sb-nav-btn" id="navMaps" onclick="showTab('maps')">
+          <span class="sb-nav-dot"></span>Maps
+        </button>
+      </div>
+
+      <div class="sb-section" style="margin-top: 10px;">
+        <div class="sb-section-label">Actions</div>
+        <button class="sb-nav-btn" onclick="reinstallPlugin()">Reinstall Plugin</button>
+        <button class="sb-nav-btn" onclick="openMapsRoot()">Open Maps Folder</button>
+      </div>
+
+      <div class="sb-status">
+        <span class="sb-status-dot" id="sbDot"></span>
+        <span class="sb-status-text" id="sbStatusText">Connecting...</span>
       </div>
     </div>
 
-    <!-- Storage Directory & Settings -->
-    <div class="card">
-      <div class="card-title">Storage Directory & Configuration</div>
+    <!-- ── Main Panel ───────────────────────────────────── -->
+    <div class="main">
+      <div class="main-inner">
 
-      <div class="layout-split">
-        <!-- Left Column -->
-        <div class="layout-col-left">
-          <div class="form-group">
-            <label class="form-label">Maps Output Directory</label>
-            <div style="display: table; width: 100%;">
-              <div style="display: table-cell; vertical-align: middle;">
-                <input type="text" class="form-input" id="txtMapsDir" value="./maps">
+        <!-- ─── Dashboard Tab ─────────────────────────── -->
+        <div class="tab-panel active" id="tabDashboard">
+          <div class="page-header">
+            <div class="page-title">Dashboard</div>
+            <div class="page-sub">Live sync status for the active Roblox Studio session</div>
+          </div>
+
+          <!-- Connection Banner -->
+          <div class="conn-banner">
+            <div class="conn-banner-l">
+              <span class="conn-status-dot" id="connDot"></span>
+              <span class="conn-label" id="connLabel">Waiting for Roblox Studio...</span>
+              <div class="conn-sub" id="connSub">Open a place in Studio to connect</div>
+            </div>
+            <div class="conn-banner-r">
+              <button class="btn btn-red btn-sm" onclick="openActiveFolder()">Open Folder</button>
+            </div>
+          </div>
+
+          <!-- Active Place Meta -->
+          <div class="card">
+            <div class="card-title">Active Place</div>
+            <div class="hero-place waiting" id="lblPlaceName">No active session</div>
+            <div class="meta-row">
+              <div class="meta-cell">
+                <div class="meta-label">Place ID</div>
+                <div class="meta-value dim" id="lblPlaceId">&mdash;</div>
               </div>
-              <div style="display: table-cell; width: 100px; padding-left: 10px; vertical-align: middle;">
-                <button class="btn btn-red" onclick="browseFolder()" style="width: 100%; padding: 9px 0;">Browse...</button>
+              <div class="meta-cell">
+                <div class="meta-label">Folder</div>
+                <div class="meta-value dim" id="lblFolderName">&mdash;</div>
+              </div>
+              <div class="meta-cell">
+                <div class="meta-label">Last Synced</div>
+                <div class="meta-value dim" id="lblLastSynced">Never</div>
               </div>
             </div>
-            <div class="form-tip">Active target: <span id="lblActiveMapsDir" style="color: #ef4444; font-family: Consolas, monospace; font-weight: 600;">...</span></div>
           </div>
 
-          <div class="checkbox-row">
-            <label class="checkbox-label">
-              <input type="checkbox" id="chkModels" checked>
-              <span>Import 3D Model folders in Workspace</span>
-            </label>
-          </div>
-          <div class="checkbox-row">
-            <label class="checkbox-label">
-              <input type="checkbox" id="chkLocations" checked>
-              <span>Save Spatial Coordinates (<code>model.json</code> with CFrame)</span>
-            </label>
-          </div>
-          <div class="checkbox-row">
-            <label class="checkbox-label">
-              <input type="checkbox" id="chkDuplicates" checked>
-              <span>Group Duplicates into <code>_duplicates_catalog.json</code></span>
-            </label>
+          <!-- Activity Feed -->
+          <div class="card">
+            <div class="card-title">Activity Log</div>
+            <div class="activity-feed" id="feedBox">
+              <div class="feed-empty">Waiting for sync events...</div>
+            </div>
           </div>
         </div>
 
-        <!-- Right Column -->
-        <div class="layout-col-right">
-          <div class="form-group">
-            <label class="form-label">Duplicate Model Threshold</label>
-            <input type="number" class="form-input" id="numThreshold" value="5" min="2" max="1000">
-            <div class="form-tip">Count before duplicate models are grouped into catalog.</div>
+        <!-- ─── Settings Tab ──────────────────────────── -->
+        <div class="tab-panel" id="tabSettings">
+          <div class="page-header">
+            <div class="page-title">Settings</div>
+            <div class="page-sub">Configure BloxSync storage and sync behaviour</div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label">Ignored Model Names</label>
-            <input type="text" class="form-input" id="txtIgnoredNames" value="Tree, Rock, Grass, TerrainMesh, Fence">
-            <div class="form-tip">Comma-separated names to group into catalog.</div>
+          <div class="card">
+            <div class="card-title">Storage Directory</div>
+            <div class="form-group">
+              <label class="form-label">Maps Output Directory</label>
+              <div class="browse-row">
+                <div class="browse-input-cell">
+                  <input type="text" class="form-input" id="txtMapsDir" value="./maps">
+                </div>
+                <div class="browse-btn-cell">
+                  <button class="btn btn-red" onclick="browseFolder()" style="width:100%;padding:9px 0;">Browse...</button>
+                </div>
+              </div>
+              <div class="form-hint">Active: <code id="lblActiveMapsDir" style="color:#dc2626;">...</code></div>
+            </div>
           </div>
 
-          <div style="margin-top: 20px;">
-            <button class="btn btn-red" onclick="saveSettings()">Save Configuration</button>
+          <div class="card">
+            <div class="card-title">Sync Options</div>
+            <div class="two-col">
+              <div class="col-l">
+                <div class="chk-row">
+                  <label class="chk-label">
+                    <input type="checkbox" id="chkModels" checked>
+                    Import 3D Model folders from Workspace
+                  </label>
+                </div>
+                <div class="chk-row">
+                  <label class="chk-label">
+                    <input type="checkbox" id="chkLocations" checked>
+                    Save Spatial Coordinates (<code>model.json</code>)
+                  </label>
+                </div>
+                <div class="chk-row">
+                  <label class="chk-label">
+                    <input type="checkbox" id="chkDuplicates" checked>
+                    Group duplicates into <code>_duplicates_catalog.json</code>
+                  </label>
+                </div>
+              </div>
+              <div class="col-r">
+                <div class="form-group">
+                  <label class="form-label">Duplicate Threshold</label>
+                  <input type="number" class="form-input" id="numThreshold" value="5" min="2" max="1000">
+                  <div class="form-hint">Min occurrences before grouping.</div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Ignored Model Names</label>
+                  <input type="text" class="form-input" id="txtIgnoredNames" value="Tree, Rock, Grass, TerrainMesh, Fence">
+                  <div class="form-hint">Comma-separated names to auto-group.</div>
+                </div>
+              </div>
+            </div>
+            <div style="margin-top:6px;">
+              <button class="btn btn-red" onclick="saveSettings()">Save Configuration</button>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <!-- Registered Maps History -->
-    <div class="card">
-      <div class="card-title">Registered Places History</div>
-      <table class="history-table">
-        <thead>
-          <tr>
-            <th>Map Name</th>
-            <th>Place ID</th>
-            <th>Folder Name</th>
-            <th>Last Synced</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody id="tblMapsBody">
-          <tr><td colspan="5" style="text-align: center; padding: 20px; color: #64748b;">Loading registered places...</td></tr>
-        </tbody>
-      </table>
-    </div>
+        <!-- ─── Maps Tab ──────────────────────────────── -->
+        <div class="tab-panel" id="tabMaps">
+          <div class="page-header">
+            <div class="page-title">Registered Maps</div>
+            <div class="page-sub">All places that have been synced through BloxSync</div>
+          </div>
 
-  </div>
+          <div class="card">
+            <table class="maps-table">
+              <thead>
+                <tr>
+                  <th>Place Name</th>
+                  <th>Place ID</th>
+                  <th>Folder</th>
+                  <th>Last Synced</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="tblMapsBody">
+                <tr><td colspan="5" style="text-align:center;padding:24px;color:#374151;">Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-  <div class="toast-box" id="toast"></div>
+      </div><!-- /.main-inner -->
+    </div><!-- /.main -->
+  </div><!-- /.shell -->
+
+  <div class="toast" id="toast"></div>
 
   <script>
-    // Robust XMLHttpRequest helper compatible with IE11 and all browsers
-    function apiCall(method, url, data, callback) {
+    // ── Globals ────────────────────────────────────────────────
+    var activeTab = 'dashboard';
+    var feedLines = [];
+    var MAX_FEED = 80;
+    var lastActivePlaceId = null;
+
+    // ── Tab Navigation ─────────────────────────────────────────
+    function showTab(name) {
+      var tabs = ['dashboard', 'settings', 'maps'];
+      for (var i = 0; i < tabs.length; i++) {
+        var panel = document.getElementById('tab' + cap(tabs[i]));
+        var btn   = document.getElementById('nav' + cap(tabs[i]));
+        if (tabs[i] === name) {
+          panel.className = 'tab-panel active';
+          btn.className = 'sb-nav-btn active';
+        } else {
+          panel.className = 'tab-panel';
+          btn.className = 'sb-nav-btn';
+        }
+      }
+      activeTab = name;
+      if (name === 'maps') refreshMaps();
+      if (name === 'settings') loadSettings();
+    }
+
+    function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+    // ── XHR Helper ─────────────────────────────────────────────
+    function apiCall(method, url, data, cb) {
       try {
         var xhr = new XMLHttpRequest();
         xhr.open(method, url, true);
@@ -465,194 +651,297 @@
         xhr.onreadystatechange = function() {
           if (xhr.readyState === 4) {
             var parsed = null;
-            try {
-              if (xhr.responseText) {
-                parsed = JSON.parse(xhr.responseText);
-              }
-            } catch (e) {}
-            if (callback) {
-              callback(parsed, xhr.status);
-            }
+            try { if (xhr.responseText) parsed = JSON.parse(xhr.responseText); } catch(e) {}
+            if (cb) cb(parsed, xhr.status);
           }
         };
         xhr.send(data ? JSON.stringify(data) : null);
-      } catch (err) {
-        if (callback) callback(null, 500);
+      } catch(e) {
+        if (cb) cb(null, 0);
       }
     }
 
-    function showToast(msg) {
+    // ── Toast ──────────────────────────────────────────────────
+    var _toastTimer = null;
+    function showToast(msg, type) {
       var t = document.getElementById('toast');
       t.innerText = msg;
+      t.className = 'toast' + (type ? ' ' + type : '');
       t.style.display = 'block';
-      setTimeout(function() {
-        t.style.display = 'none';
-      }, 3500);
+      if (_toastTimer) clearTimeout(_toastTimer);
+      _toastTimer = setTimeout(function() { t.style.display = 'none'; }, 3800);
     }
 
-    function browseFolder() {
-      showToast('Opening folder browser dialog...');
-      apiCall('POST', '/api/browse-folder', {}, function(data, status) {
-        if (data && data.success && data.selectedPath) {
-          document.getElementById('txtMapsDir').value = data.selectedPath;
-          document.getElementById('lblActiveMapsDir').innerText = data.selectedPath;
-          showToast('Storage folder updated: ' + data.selectedPath);
-          refreshData();
-        } else if (data && data.cancelled) {
-          showToast('Folder selection cancelled.');
-        } else {
-          showToast('Failed to select folder.');
-        }
-      });
+    // ── Activity Feed ──────────────────────────────────────────
+    function feedLog(msg, cls) {
+      var now = new Date();
+      var ts = pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+      feedLines.push({ ts: ts, msg: msg, cls: cls || 'ev-info' });
+      if (feedLines.length > MAX_FEED) feedLines.shift();
+      renderFeed();
     }
 
-    function loadSettings() {
-      apiCall('GET', '/api/settings', null, function(s) {
-        if (!s) return;
-        document.getElementById('txtMapsDir').value = s.mapsDir || './maps';
-        document.getElementById('lblActiveMapsDir').innerText = s.currentMapsDir || s.mapsDir || './maps';
-        document.getElementById('chkModels').checked = !!s.importModels;
-        document.getElementById('chkLocations').checked = !!s.importModelLocations;
-        document.getElementById('chkDuplicates').checked = !!s.groupDuplicates;
-        document.getElementById('numThreshold').value = s.duplicateThreshold || 5;
-        document.getElementById('txtIgnoredNames').value = (s.ignoredModelNames || []).join(', ');
-      });
-    }
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
 
-    function saveSettings() {
-      var raw = document.getElementById('txtIgnoredNames').value;
-      var list = raw.split(',');
-      var cleaned = [];
-      for (var i = 0; i < list.length; i++) {
-        var item = list[i].replace(/^\\s+|\\s+$/g, '');
-        if (item.length > 0) cleaned.push(item);
+    function renderFeed() {
+      var box = document.getElementById('feedBox');
+      if (!box) return;
+      if (feedLines.length === 0) {
+        box.innerHTML = '<div class="feed-empty">Waiting for sync events...</div>';
+        return;
       }
-
-      var payload = {
-        mapsDir: document.getElementById('txtMapsDir').value.replace(/^\\s+|\\s+$/g, '') || './maps',
-        importModels: document.getElementById('chkModels').checked,
-        importModelLocations: document.getElementById('chkLocations').checked,
-        groupDuplicates: document.getElementById('chkDuplicates').checked,
-        duplicateThreshold: parseInt(document.getElementById('numThreshold').value, 10) || 5,
-        ignoredModelNames: cleaned
-      };
-
-      apiCall('POST', '/api/settings', payload, function(data) {
-        if (data && data.success) {
-          document.getElementById('lblActiveMapsDir').innerText = data.currentMapsDir || payload.mapsDir;
-          showToast('Configuration saved successfully.');
-          refreshData();
-        } else {
-          showToast('Failed to save configuration.');
-        }
-      });
+      var html = '';
+      for (var i = feedLines.length - 1; i >= 0; i--) {
+        var l = feedLines[i];
+        html += '<div class="feed-line"><span class="ts">' + l.ts + '</span><span class="' + l.cls + '">' + escHtml(l.msg) + '</span></div>';
+      }
+      box.innerHTML = html;
     }
 
-    function refreshData() {
-      apiCall('GET', '/api/status', null, function(data) {
-        if (!data) {
-          document.getElementById('txtStatus').innerText = 'Offline';
+    // ── Status Poll ────────────────────────────────────────────
+    function refreshStatus() {
+      apiCall('GET', '/api/status', null, function(data, status) {
+        var dot = document.getElementById('sbDot');
+        var txt = document.getElementById('sbStatusText');
+        var connDot = document.getElementById('connDot');
+        var connLabel = document.getElementById('connLabel');
+        var connSub = document.getElementById('connSub');
+
+        if (!data || status !== 200) {
+          dot.className = 'sb-status-dot offline';
+          txt.innerText = 'Offline';
+          if (connDot) { connDot.className = 'conn-status-dot offline'; }
+          if (connLabel) connLabel.innerText = 'Server offline';
+          if (connSub) connSub.innerText = 'BloxSync server is not responding';
           return;
         }
 
-        if (data.mapsDir) {
-          document.getElementById('lblActiveMapsDir').innerText = data.mapsDir;
-        }
-
+        dot.className = 'sb-status-dot';
         var active = data.activeMap;
-        if (active) {
-          document.getElementById('lblPlaceName').innerText = active.placeName || 'Unnamed Place';
-          document.getElementById('lblPlaceId').innerText = active.placeId;
-          document.getElementById('lblFolderName').innerText = active.folderName;
-          document.getElementById('lblLastSynced').innerText = active.lastSyncedAt ? new Date(active.lastSyncedAt).toLocaleTimeString() : 'Never';
-          document.getElementById('txtStatus').innerText = 'Connected';
-        } else {
-          document.getElementById('lblPlaceName').innerText = 'Waiting for Roblox Studio...';
-          document.getElementById('lblPlaceId').innerText = '-';
-          document.getElementById('lblFolderName').innerText = '-';
-          document.getElementById('lblLastSynced').innerText = 'Never';
-          document.getElementById('txtStatus').innerText = 'Ready';
-        }
-      });
 
-      apiCall('GET', '/api/maps', null, function(data) {
-        if (data && data.maps) {
-          renderMaps(data.maps);
+        if (active) {
+          txt.innerText = 'Connected';
+          if (connDot) connDot.className = 'conn-status-dot';
+          if (connLabel) connLabel.innerText = active.placeName || 'Connected';
+          if (connSub) connSub.innerText = 'Place ID: ' + active.placeId;
+
+          document.getElementById('lblPlaceName').innerText = active.placeName || 'Unnamed Place';
+          document.getElementById('lblPlaceName').className = 'hero-place';
+          document.getElementById('lblPlaceId').innerText = active.placeId;
+          document.getElementById('lblPlaceId').className = 'meta-value';
+          document.getElementById('lblFolderName').innerText = active.folderName;
+          document.getElementById('lblFolderName').className = 'meta-value';
+          document.getElementById('lblLastSynced').innerText = active.lastSyncedAt
+            ? new Date(active.lastSyncedAt).toLocaleTimeString() : 'Never';
+          document.getElementById('lblLastSynced').className = 'meta-value';
+
+          if (active.placeId !== lastActivePlaceId) {
+            feedLog('Connected to "' + (active.placeName || 'Unnamed') + '" (ID ' + active.placeId + ')', 'ev-ok');
+            lastActivePlaceId = active.placeId;
+          }
+        } else {
+          txt.innerText = 'Ready';
+          if (connDot) connDot.className = 'conn-status-dot offline';
+          if (connLabel) connLabel.innerText = 'Waiting for Roblox Studio...';
+          if (connSub) connSub.innerText = 'Open a place in Studio to connect';
+
+          document.getElementById('lblPlaceName').innerText = 'No active session';
+          document.getElementById('lblPlaceName').className = 'hero-place waiting';
+          document.getElementById('lblPlaceId').innerText = '\u2014';
+          document.getElementById('lblPlaceId').className = 'meta-value dim';
+          document.getElementById('lblFolderName').innerText = '\u2014';
+          document.getElementById('lblFolderName').className = 'meta-value dim';
+          document.getElementById('lblLastSynced').innerText = 'Never';
+          document.getElementById('lblLastSynced').className = 'meta-value dim';
+          lastActivePlaceId = null;
+        }
+
+        if (data.mapsDir) {
+          var el = document.getElementById('lblActiveMapsDir');
+          if (el) el.innerText = data.mapsDir;
         }
       });
     }
 
-    function renderMaps(maps) {
+    function refreshMaps() {
+      apiCall('GET', '/api/maps', null, function(data) {
+        if (data && data.maps) renderMaps(data.maps, data.activePlaceId);
+      });
+    }
+
+    function renderMaps(maps, activePid) {
       var tbody = document.getElementById('tblMapsBody');
       var keys = [];
-      for (var k in maps) {
-        if (maps.hasOwnProperty(k)) keys.push(k);
-      }
+      for (var k in maps) { if (maps.hasOwnProperty(k)) keys.push(k); }
 
       if (keys.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px; color: #64748b;">No maps registered yet. Open a place in Roblox Studio.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:28px;color:#374151;">No maps registered yet. Open a place in Roblox Studio.</td></tr>';
         return;
       }
+
+      // Sort newest first
+      keys.sort(function(a, b) {
+        var ta = maps[a].lastSyncedAt || 0;
+        var tb = maps[b].lastSyncedAt || 0;
+        return (new Date(tb)) - (new Date(ta));
+      });
 
       var html = '';
       for (var i = 0; i < keys.length; i++) {
         var id = keys[i];
         var m = maps[id];
         var last = m.lastSyncedAt ? new Date(m.lastSyncedAt).toLocaleString() : 'Never';
+        var isActive = String(m.placeId) === String(activePid);
+        var fn = escHtml(m.folderName || '');
         html += '<tr>' +
-          '<td><strong style="color: #ffffff;">' + escapeHtml(m.placeName) + '</strong></td>' +
-          '<td><span class="badge">' + m.placeId + '</span></td>' +
-          '<td><code style="color: #fca5a5; font-family: Consolas, monospace;">' + escapeHtml(m.folderName) + '</code></td>' +
-          '<td style="color: #94a3b8; font-size: 12px;">' + last + '</td>' +
-          '<td><button class="btn btn-dark btn-small" onclick="openFolderByName(\\'' + escapeHtml(m.folderName) + '\\')">Open</button></td>' +
-        '</tr>';
+          '<td><strong style="color:#dde3ec;">' + escHtml(m.placeName || 'Unnamed') + '</strong>' +
+          (isActive ? '<span class="pill-active">ACTIVE</span>' : '') + '</td>' +
+          '<td><span class="badge">' + escHtml(String(m.placeId)) + '</span></td>' +
+          '<td><code style="color:#fca5a5;font-size:11px;">' + fn + '</code></td>' +
+          '<td style="color:#374151;font-size:11px;">' + last + '</td>' +
+          '<td><button class="btn btn-ghost btn-sm" onclick="openFolderByName(\'' + fn.replace(/'/g, "\\'") + '\')">Open</button></td>' +
+          '</tr>';
       }
       tbody.innerHTML = html;
     }
 
-    function escapeHtml(str) {
-      if (!str) return '';
-      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-
-    function openActiveFolder() {
-      apiCall('POST', '/api/open-folder', {}, function(d) {
-        if (d && d.success) showToast('Opened active map folder in Explorer.');
-        else showToast('Could not open map folder.');
+    // ── Settings ───────────────────────────────────────────────
+    function loadSettings() {
+      apiCall('GET', '/api/settings', null, function(s) {
+        if (!s) return;
+        var md = document.getElementById('txtMapsDir');
+        var la = document.getElementById('lblActiveMapsDir');
+        var cm = document.getElementById('chkModels');
+        var cl = document.getElementById('chkLocations');
+        var cd = document.getElementById('chkDuplicates');
+        var nt = document.getElementById('numThreshold');
+        var ti = document.getElementById('txtIgnoredNames');
+        if (md) md.value = s.mapsDir || './maps';
+        if (la) la.innerText = s.currentMapsDir || s.mapsDir || './maps';
+        if (cm) cm.checked = !!s.importModels;
+        if (cl) cl.checked = !!s.importModelLocations;
+        if (cd) cd.checked = !!s.groupDuplicates;
+        if (nt) nt.value = s.duplicateThreshold || 5;
+        if (ti) ti.value = (s.ignoredModelNames || []).join(', ');
       });
     }
 
-    function openFolderByName(name) {
-      apiCall('POST', '/api/open-folder', { folderName: name }, function(d) {
-        if (d && d.success) showToast('Opened ' + name);
-        else showToast('Could not open folder.');
+    function saveSettings() {
+      var rawDir = document.getElementById('txtMapsDir').value;
+      var mapsDir = rawDir.replace(/^\s+|\s+$/g, '') || './maps';
+      var rawNames = document.getElementById('txtIgnoredNames').value;
+      var parts = rawNames.split(',');
+      var names = [];
+      for (var i = 0; i < parts.length; i++) {
+        var n = parts[i].replace(/^\s+|\s+$/g, '');
+        if (n.length > 0) names.push(n);
+      }
+      var payload = {
+        mapsDir: mapsDir,
+        importModels: document.getElementById('chkModels').checked,
+        importModelLocations: document.getElementById('chkLocations').checked,
+        groupDuplicates: document.getElementById('chkDuplicates').checked,
+        duplicateThreshold: parseInt(document.getElementById('numThreshold').value, 10) || 5,
+        ignoredModelNames: names
+      };
+      apiCall('POST', '/api/settings', payload, function(data) {
+        if (data && data.success) {
+          var la = document.getElementById('lblActiveMapsDir');
+          if (la) la.innerText = data.currentMapsDir || mapsDir;
+          showToast('Configuration saved.', 'success');
+          feedLog('Settings saved — maps dir: ' + (data.currentMapsDir || mapsDir), 'ev-info');
+          refreshStatus();
+        } else {
+          showToast('Failed to save configuration.', 'error');
+        }
+      });
+    }
+
+    // ── Browse Folder ──────────────────────────────────────────
+    function browseFolder() {
+      showToast('Opening folder picker...');
+      feedLog('Opening folder browser dialog...', 'ev-info');
+      apiCall('POST', '/api/browse-folder', {}, function(data, status) {
+        if (data && data.success && data.selectedPath) {
+          var md = document.getElementById('txtMapsDir');
+          var la = document.getElementById('lblActiveMapsDir');
+          if (md) md.value = data.selectedPath;
+          if (la) la.innerText = data.selectedPath;
+          showToast('Folder set: ' + data.selectedPath, 'success');
+          feedLog('Maps directory updated: ' + data.selectedPath, 'ev-ok');
+          refreshStatus();
+        } else if (data && data.cancelled) {
+          showToast('Cancelled.', '');
+          feedLog('Folder selection cancelled.', 'ev-info');
+        } else {
+          showToast('Browse failed. Check server logs.', 'error');
+          feedLog('Browse folder failed (status ' + status + ')', 'ev-del');
+        }
+      });
+    }
+
+    // ── Folder Actions ─────────────────────────────────────────
+    function openActiveFolder() {
+      apiCall('POST', '/api/open-folder', {}, function(d) {
+        if (d && d.success) {
+          showToast('Opened active map folder.', 'success');
+          feedLog('Opened map folder in Explorer.', 'ev-ok');
+        } else {
+          showToast('Could not open folder.', 'error');
+        }
       });
     }
 
     function openMapsRoot() {
       apiCall('POST', '/api/open-folder', { isRoot: true }, function(d) {
-        if (d && d.success) showToast('Opened maps directory.');
-        else showToast('Could not open maps directory.');
+        if (d && d.success) {
+          showToast('Opened maps directory.', 'success');
+          feedLog('Opened maps root in Explorer.', 'ev-ok');
+        } else {
+          showToast('Could not open maps directory.', 'error');
+        }
       });
     }
 
+    function openFolderByName(name) {
+      apiCall('POST', '/api/open-folder', { folderName: name }, function(d) {
+        if (d && d.success) showToast('Opened ' + name, 'success');
+        else showToast('Could not open ' + name, 'error');
+      });
+    }
+
+    // ── Plugin ─────────────────────────────────────────────────
     function reinstallPlugin() {
+      feedLog('Reinstalling Studio plugin...', 'ev-info');
       apiCall('POST', '/api/install-plugin', {}, function(d) {
-        if (d && d.success) showToast('Roblox Studio plugin reinstalled successfully.');
-        else showToast('Plugin reinstallation failed.');
+        if (d && d.success) {
+          showToast('Studio plugin reinstalled.', 'success');
+          feedLog('Plugin reinstalled successfully.', 'ev-ok');
+        } else {
+          showToast('Plugin reinstallation failed.', 'error');
+          feedLog('Plugin reinstallation failed.', 'ev-del');
+        }
       });
     }
 
-    // Initial boot
+    // ── Utilities ──────────────────────────────────────────────
+    function escHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ── Boot ───────────────────────────────────────────────────
+    feedLog('BloxSync dashboard loaded.', 'ev-info');
     loadSettings();
-    refreshData();
-    setInterval(refreshData, 2500);
+    refreshStatus();
+    setInterval(refreshStatus, 2500);
   </script>
 </body>
 </html>`;
 }
 
-module.exports = {
-  getDashboardHtml
-};
-
+module.exports = { getDashboardHtml };

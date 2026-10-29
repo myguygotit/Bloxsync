@@ -69,24 +69,39 @@ function openFolderInExplorer(targetDir) {
 
 function promptBrowseFolder() {
   return new Promise((resolve, reject) => {
-    const psScript = `
-      Add-Type -AssemblyName System.Windows.Forms;
-      $f = New-Object System.Windows.Forms.FolderBrowserDialog;
-      $f.Description = 'Select where you want BloxSync to place your game maps:';
-      $f.ShowNewFolderButton = $true;
-      $top = New-Object System.Windows.Forms.Form;
-      $top.TopMost = $true;
-      if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {
-        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
-        Write-Output $f.SelectedPath
-      }
-    `;
+    const os = require('os');
+    const tmpScript = path.join(os.tmpdir(), 'bloxsync_browse_' + Date.now() + '.ps1');
+    const ps1 = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '$f = New-Object System.Windows.Forms.FolderBrowserDialog',
+      "$f.Description = 'Select where you want BloxSync to place your game maps:'",
+      '$f.ShowNewFolderButton = $true',
+      '$top = New-Object System.Windows.Forms.Form',
+      '$top.TopMost = $true',
+      '$top.WindowState = [System.Windows.Forms.FormWindowState]::Minimized',
+      '$top.Show()',
+      'if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {',
+      '  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+      '  Write-Output $f.SelectedPath',
+      '}'
+    ].join('\r\n');
 
-    exec(`powershell.exe -NoProfile -STA -Command "${psScript.replace(/\n/g, ' ')}"`, (err, stdout) => {
-      if (err) return reject(err);
-      const chosen = stdout.trim();
-      resolve(chosen || null);
-    });
+    try {
+      fs.writeFileSync(tmpScript, ps1, 'utf8');
+    } catch (e) {
+      return reject(e);
+    }
+
+    exec(
+      `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "${tmpScript}"`,
+      { timeout: 120000 },
+      (err, stdout) => {
+        try { fs.unlinkSync(tmpScript); } catch (_) {}
+        if (err && !stdout) return reject(err);
+        const chosen = (stdout || '').trim();
+        resolve(chosen || null);
+      }
+    );
   });
 }
 
