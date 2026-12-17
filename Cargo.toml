@@ -1,0 +1,48 @@
+[package]
+name = "bloxsync"
+version = "2.0.0"
+edition = "2021"
+description = "Zero-config Roblox Studio <-> IDE synchronization engine in pure Rust"
+license = "MIT"
+
+[lib]
+name = "bloxsync"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bloxsync"
+path = "src/bin/bloxsync.rs"
+
+[[bin]]
+name = "BloxSyncGUI"
+path = "src/bin/bloxsync_gui.rs"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["json", "query"] }
+tower-http = { version = "0.6", features = ["cors"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify = "7"
+md-5 = "0.10"
+hex = "0.4"
+chrono = { version = "0.4", features = ["serde", "clock"] }
+rand = "0.8"
+clap = { version = "4", features = ["derive"] }
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+tray-icon = "0.19"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+tempfile = "3"

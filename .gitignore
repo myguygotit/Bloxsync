@@ -1,6 +1,18 @@
+# Rust build artifacts
+target/
+*.pdb
+
 # Dependencies
 node_modules/
 package-lock.json
+
+# User Synced Maps & Local Config
+maps/*
+!maps/.gitkeep
+bloxsync.config.json
+
+# Unrelated Local Assets
+OperatorPatches/
 
 # Logs & Debug
 *.log

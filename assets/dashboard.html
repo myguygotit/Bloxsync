@@ -1,27 +1,4 @@
-// BloxSync Dashboard — IE11-compatible HTML (no fetch, no CSS vars, no flexbox)
-// Logo is embedded as base64 at build time via assets/logo-base64.txt
-const fs = require('fs');
-const path = require('path');
-
-function getLogoBase64() {
-  const candidates = [
-    path.join(__dirname, '..', 'assets', 'logo-base64.txt'),
-    path.join(__dirname, '..', 'assets', 'logo.png')
-  ];
-  for (const f of candidates) {
-    if (fs.existsSync(f)) {
-      if (f.endsWith('.txt')) return fs.readFileSync(f, 'utf8').trim();
-      return fs.readFileSync(f).toString('base64');
-    }
-  }
-  return '';
-}
-
-function getDashboardHtml() {
-  const logoB64 = getLogoBase64();
-  const logoSrc = logoB64 ? ('data:image/png;base64,' + logoB64) : '/api/logo.png';
-
-  return `<!DOCTYPE html>
+<!DOCTYPE html>
 <html>
 <head>
   <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
@@ -436,7 +413,7 @@ function getDashboardHtml() {
     <!-- ── Sidebar ──────────────────────────────────────── -->
     <div class="sidebar">
       <div class="sb-logo">
-        <img class="sb-logo-img" src="${logoSrc}" alt="BloxSync" onerror="this.style.display='none'">
+        <img class="sb-logo-img" src="{{LOGO_SRC}}" alt="BloxSync" onerror="this.style.display='none'">
         <div class="sb-logo-name">BloxSync</div>
         <div class="sb-logo-sub">Studio &amp; IDE Bridge</div>
       </div>
@@ -619,7 +596,8 @@ function getDashboardHtml() {
     var activeTab = 'dashboard';
     var feedLines = [];
     var MAX_FEED = 80;
-    var lastActivePlaceId = null;
+    var lastActiveMapKey = null;
+    var lastLogId = 0;
 
     // ── Tab Navigation ─────────────────────────────────────────
     function showTab(name) {
@@ -718,12 +696,45 @@ function getDashboardHtml() {
 
         dot.className = 'sb-status-dot';
         var active = data.activeMap;
+        var studioCount = data.connectedStudioCount || 0;
+        var studios = data.connectedStudios || [];
+        var isLive = studioCount > 0 && !!active;
 
-        if (active) {
-          txt.innerText = 'Connected';
+        if (data.recentLogs && data.recentLogs.length) {
+          for (var li = 0; li < data.recentLogs.length; li++) {
+            var entry = data.recentLogs[li];
+            if (entry && entry.id > lastLogId) {
+              lastLogId = entry.id;
+              var cls = entry.level === 'ok' ? 'ev-ok' : (entry.level === 'del' ? 'ev-del' : 'ev-info');
+              feedLog(entry.message, cls);
+            }
+          }
+        }
+
+        if (isLive) {
+          txt.innerText = studioCount > 1 ? ('Connected (' + studioCount + ')') : 'Connected';
           if (connDot) connDot.className = 'conn-status-dot';
-          if (connLabel) connLabel.innerText = active.placeName || 'Connected';
-          if (connSub) connSub.innerText = 'Place ID: ' + active.placeId;
+          if (connLabel) {
+            connLabel.innerText = (active.placeName || 'Connected') +
+              (studioCount > 1 ? ' (' + studioCount + ' Studios)' : '');
+          }
+          if (connSub) {
+            var subText = 'Place ID: ' + active.placeId;
+            if (studioCount > 1) {
+              var uniquePlaces = {};
+              var placeCount = 0;
+              for (var sIdx = 0; sIdx < studios.length; sIdx++) {
+                var sk = studios[sIdx].mapKey || String(studios[sIdx].placeId);
+                if (!uniquePlaces[sk]) {
+                  uniquePlaces[sk] = true;
+                  placeCount++;
+                }
+              }
+              subText += ' \u2022 ' + studioCount + ' Studio sessions active' +
+                (placeCount > 1 ? ' across ' + placeCount + ' places' : ' on this place');
+            }
+            connSub.innerText = subText;
+          }
 
           document.getElementById('lblPlaceName').innerText = active.placeName || 'Unnamed Place';
           document.getElementById('lblPlaceName').className = 'hero-place';
@@ -735,9 +746,9 @@ function getDashboardHtml() {
             ? new Date(active.lastSyncedAt).toLocaleTimeString() : 'Never';
           document.getElementById('lblLastSynced').className = 'meta-value';
 
-          if (active.placeId !== lastActivePlaceId) {
-            feedLog('Connected to "' + (active.placeName || 'Unnamed') + '" (ID ' + active.placeId + ')', 'ev-ok');
-            lastActivePlaceId = active.placeId;
+          var activeKey = active.mapKey || String(active.placeId);
+          if (activeKey !== lastActiveMapKey) {
+            lastActiveMapKey = activeKey;
           }
         } else {
           txt.innerText = 'Ready';
@@ -753,7 +764,7 @@ function getDashboardHtml() {
           document.getElementById('lblFolderName').className = 'meta-value dim';
           document.getElementById('lblLastSynced').innerText = 'Never';
           document.getElementById('lblLastSynced').className = 'meta-value dim';
-          lastActivePlaceId = null;
+          lastActiveMapKey = null;
         }
 
         if (data.mapsDir) {
@@ -765,11 +776,11 @@ function getDashboardHtml() {
 
     function refreshMaps() {
       apiCall('GET', '/api/maps', null, function(data) {
-        if (data && data.maps) renderMaps(data.maps, data.activePlaceId);
+        if (data && data.maps) renderMaps(data.maps, data.connectedMapKeys || []);
       });
     }
 
-    function renderMaps(maps, activePid) {
+    function renderMaps(maps, connectedMapKeys) {
       var tbody = document.getElementById('tblMapsBody');
       var keys = [];
       for (var k in maps) { if (maps.hasOwnProperty(k)) keys.push(k); }
@@ -779,8 +790,18 @@ function getDashboardHtml() {
         return;
       }
 
-      // Sort newest first
+      var liveSet = {};
+      if (connectedMapKeys && connectedMapKeys.length) {
+        for (var ci = 0; ci < connectedMapKeys.length; ci++) {
+          liveSet[String(connectedMapKeys[ci])] = true;
+        }
+      }
+
+      // Sort live first, then newest first
       keys.sort(function(a, b) {
+        var la = liveSet[String(maps[a].mapKey || a)] ? 1 : 0;
+        var lb = liveSet[String(maps[b].mapKey || b)] ? 1 : 0;
+        if (la !== lb) return lb - la;
         var ta = maps[a].lastSyncedAt || 0;
         var tb = maps[b].lastSyncedAt || 0;
         return (new Date(tb)) - (new Date(ta));
@@ -791,11 +812,12 @@ function getDashboardHtml() {
         var id = keys[i];
         var m = maps[id];
         var last = m.lastSyncedAt ? new Date(m.lastSyncedAt).toLocaleString() : 'Never';
-        var isActive = String(m.placeId) === String(activePid);
+        var mapKey = String(m.mapKey || id);
+        var isLive = !!liveSet[mapKey];
         var fn = escHtml(m.folderName || '');
         html += '<tr>' +
           '<td><strong style="color:#dde3ec;">' + escHtml(m.placeName || 'Unnamed') + '</strong>' +
-          (isActive ? '<span class="pill-active">ACTIVE</span>' : '') + '</td>' +
+          (isLive ? '<span class="pill-active">LIVE</span>' : '') + '</td>' +
           '<td><span class="badge">' + escHtml(String(m.placeId)) + '</span></td>' +
           '<td><code style="color:#fca5a5;font-size:11px;">' + fn + '</code></td>' +
           '<td style="color:#374151;font-size:11px;">' + last + '</td>' +
@@ -941,7 +963,4 @@ function getDashboardHtml() {
     setInterval(refreshStatus, 2500);
   </script>
 </body>
-</html>`;
-}
-
-module.exports = { getDashboardHtml };
+</html>
