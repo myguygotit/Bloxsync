@@ -369,11 +369,15 @@ pub fn write_json_atomic<T: Serialize + ?Sized>(file_path: &Path, data: &T) -> i
         rand_num & 0xfffff
     ));
 
+    write_bytes_atomic(file_path, &tmp_path, json.as_bytes())
+}
+
+fn write_bytes_atomic(file_path: &Path, tmp_path: &Path, bytes: &[u8]) -> io::Result<()> {
     let write_res = (|| -> io::Result<()> {
-        fs::write(&tmp_path, json.as_bytes())?;
+        fs::write(tmp_path, bytes)?;
         let mut renamed = false;
         for attempt in 0..3 {
-            match fs::rename(&tmp_path, file_path) {
+            match fs::rename(tmp_path, file_path) {
                 Ok(()) => {
                     renamed = true;
                     break;
@@ -388,22 +392,60 @@ pub fn write_json_atomic<T: Serialize + ?Sized>(file_path: &Path, data: &T) -> i
                         thread::sleep(Duration::from_millis(15));
                         continue;
                     }
-                    fs::write(file_path, json.as_bytes())?;
+                    fs::write(file_path, bytes)?;
                     renamed = true;
                     break;
                 }
             }
         }
         if !renamed {
-            fs::write(file_path, json.as_bytes())?;
+            fs::write(file_path, bytes)?;
         }
         Ok(())
     })();
 
     if tmp_path.exists() {
-        let _ = fs::remove_file(&tmp_path);
+        let _ = fs::remove_file(tmp_path);
     }
     write_res
+}
+
+/// Writes pretty-printed JSON atomically only when the serialized bytes differ from disk.
+/// Returns `Ok(true)` if the file was created or updated, `Ok(false)` if unchanged.
+pub fn write_json_if_changed<T: Serialize + ?Sized>(file_path: &Path, data: &T) -> io::Result<bool> {
+    let json = serde_json::to_string_pretty(data)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let bytes = json.as_bytes();
+
+    if let Ok(existing) = fs::read(file_path) {
+        if existing == bytes {
+            return Ok(false);
+        }
+    }
+
+    if let Some(parent) = file_path.parent() {
+        ensure_dir(parent)?;
+    }
+
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let rand_num: u32 = rand::random();
+    let file_name = file_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file.json".to_string());
+    let tmp_path = file_path.with_file_name(format!(
+        "{}.{}.{}.{:05x}.tmp",
+        file_name,
+        std::process::id(),
+        ms,
+        rand_num & 0xfffff
+    ));
+
+    write_bytes_atomic(file_path, &tmp_path, bytes)?;
+    Ok(true)
 }
 
 /// Renames a file or directory safely, handling Windows case-only renames via a two-step temporary rename.

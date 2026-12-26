@@ -6,7 +6,7 @@ use crate::utils::{
     hash_text, is_ignored_meta_filename, is_init_script_filename, norm_key, norm_rel,
     normalize_lexical,
 };
-use notify::{recommended_watcher, Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{recommended_watcher, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -169,8 +169,10 @@ struct WatcherState {
     watcher: Option<RecommendedWatcher>,
     known_dirs: HashSet<String>,
     known_files: HashMap<String, ResolvedFileTarget>,
+    known_hashes: HashMap<String, String>,
     events: VecDeque<SyncEvent>,
     next_seq: u64,
+    active_imports: usize,
     suppress_all_until: Option<Instant>,
     suppressed_paths: HashMap<String, Instant>,
     recent_deletes: HashMap<String, Instant>,
@@ -184,8 +186,10 @@ impl WatcherState {
             watcher: None,
             known_dirs: HashSet::new(),
             known_files: HashMap::new(),
+            known_hashes: HashMap::new(),
             events: VecDeque::new(),
             next_seq: 1,
+            active_imports: 0,
             suppress_all_until: None,
             suppressed_paths: HashMap::new(),
             recent_deletes: HashMap::new(),
@@ -194,6 +198,9 @@ impl WatcherState {
     }
 
     fn is_suppressed(&mut self, rel_path: &str, now: Instant) -> bool {
+        if self.active_imports > 0 {
+            return true;
+        }
         if let Some(until) = self.suppress_all_until {
             if until > now {
                 return true;
@@ -243,7 +250,7 @@ pub fn is_ignored_rel_path(rel_path: &str) -> bool {
         if part.is_empty() {
             continue;
         }
-        if part.starts_with('.') || is_ignored_meta_filename(part) {
+        if part.starts_with('.') || is_ignored_meta_filename(part) || part.ends_with(".tmp") {
             return true;
         }
     }
@@ -372,20 +379,25 @@ impl FileWatcher {
         (norm, key)
     }
 
-    fn scan_known_tree(state: &mut WatcherState) {
-        state.known_dirs.clear();
-        state.known_files.clear();
-        if !state.map_dir.exists() {
-            return;
+    fn scan_tree_unlocked(map_dir: &Path) -> (HashSet<String>, HashMap<String, ResolvedFileTarget>) {
+        let mut known_dirs = HashSet::new();
+        let mut known_files = HashMap::new();
+        if !map_dir.exists() {
+            return (known_dirs, known_files);
         }
 
-        fn walk(state: &mut WatcherState, dir: &Path) {
+        fn walk(
+            map_dir: &Path,
+            dir: &Path,
+            known_dirs: &mut HashSet<String>,
+            known_files: &mut HashMap<String, ResolvedFileTarget>,
+        ) {
             let Ok(entries) = fs::read_dir(dir) else {
                 return;
             };
             for entry in entries.flatten() {
                 let full = entry.path();
-                let Some(rel) = norm_rel(&state.map_dir, &full) else {
+                let Some(rel) = norm_rel(map_dir, &full) else {
                     continue;
                 };
                 if is_ignored_rel_path(&rel) {
@@ -395,27 +407,26 @@ impl FileWatcher {
                     continue;
                 };
                 if ft.is_dir() {
-                    state.known_dirs.insert(rel);
-                    walk(state, &full);
+                    known_dirs.insert(rel);
+                    walk(map_dir, &full, known_dirs, known_files);
                 } else if ft.is_file() {
                     if let Some(resolved) =
-                        sync_engine::resolve_instance_path_from_file(&state.map_dir, &full)
+                        sync_engine::resolve_instance_path_from_file(map_dir, &full)
                     {
-                        state.known_files.insert(rel, resolved);
+                        known_files.insert(rel, resolved);
                     }
                 }
             }
         }
 
-        let root = state.map_dir.clone();
-        walk(state, &root);
+        walk(map_dir, map_dir, &mut known_dirs, &mut known_files);
+        (known_dirs, known_files)
     }
 
     pub fn ensure_watching(&self, map_dir: &Path) {
         let (norm_dir, d_key) = Self::dir_key(map_dir);
-        let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
-
         let need_start = {
+            let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
             let state = watchers
                 .entry(d_key.clone())
                 .or_insert_with(|| WatcherState::new(norm_dir.clone()));
@@ -426,8 +437,13 @@ impl FileWatcher {
             return;
         }
 
-        if let Some(state) = watchers.get_mut(&d_key) {
-            Self::scan_known_tree(state);
+        let (scanned_dirs, scanned_files) = Self::scan_tree_unlocked(&norm_dir);
+        {
+            let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
+            if let Some(state) = watchers.get_mut(&d_key) {
+                state.known_dirs = scanned_dirs;
+                state.known_files = scanned_files;
+            }
         }
 
         let inner_cb = Arc::clone(&self.inner);
@@ -438,12 +454,19 @@ impl FileWatcher {
             let Ok(ev) = res else {
                 return;
             };
+            if matches!(ev.kind, EventKind::Access(_)) {
+                return;
+            }
 
             let suppressed_now = {
                 let ws = inner_cb.watchers.lock().expect("watchers lock poisoned");
                 ws.get(&d_key_cb)
-                    .and_then(|s| s.suppress_all_until)
-                    .map(|u| u > Instant::now())
+                    .map(|s| {
+                        s.active_imports > 0
+                            || s.suppress_all_until
+                                .map(|u| u > Instant::now())
+                                .unwrap_or(false)
+                    })
                     .unwrap_or(false)
             };
             if suppressed_now {
@@ -481,6 +504,15 @@ impl FileWatcher {
             }
         });
 
+        let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
+        let state = watchers
+            .entry(d_key.clone())
+            .or_insert_with(|| WatcherState::new(norm_dir.clone()));
+        if state.watcher.is_some() {
+            return;
+        }
+        drop(watchers);
+
         match watcher_res {
             Ok(mut w) => {
                 if let Err(err) = w.watch(&norm_dir, RecursiveMode::Recursive) {
@@ -489,8 +521,11 @@ impl FileWatcher {
                         norm_dir.display()
                     );
                 } else {
+                    let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
                     if let Some(state) = watchers.get_mut(&d_key) {
-                        state.watcher = Some(w);
+                        if state.watcher.is_none() {
+                            state.watcher = Some(w);
+                        }
                     }
                     println!("[FileWatcher] Watching directory: {}", norm_dir.display());
                 }
@@ -568,11 +603,216 @@ impl FileWatcher {
         });
     }
 
-    pub fn refresh_tree_after_studio_write(&self, map_dir: &Path) {
+    pub fn begin_import_suppression(&self, map_dir: &Path) {
+        let (norm_dir, d_key) = Self::dir_key(map_dir);
+        {
+            let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
+            let state = watchers
+                .entry(d_key.clone())
+                .or_insert_with(|| WatcherState::new(norm_dir));
+            state.active_imports += 1;
+        }
+        let prefix = format!("{d_key}|");
+        let mut debounces = self
+            .inner
+            .pending_debounces
+            .lock()
+            .expect("debounce lock poisoned");
+        debounces.retain(|k, _| !k.starts_with(&prefix));
+    }
+
+    pub fn end_import_suppression(&self, map_dir: &Path) {
         let (_, d_key) = Self::dir_key(map_dir);
+        let prefix = format!("{d_key}|");
+        {
+            let mut debounces = self
+                .inner
+                .pending_debounces
+                .lock()
+                .expect("debounce lock poisoned");
+            debounces.retain(|k, _| !k.starts_with(&prefix));
+        }
         let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
         if let Some(state) = watchers.get_mut(&d_key) {
-            Self::scan_known_tree(state);
+            state.active_imports = state.active_imports.saturating_sub(1);
+            if state.active_imports == 0 {
+                state.suppress_all_until = None;
+            }
+        }
+    }
+
+    pub fn clear_map_suppression(&self, map_dir: &Path) {
+        let (_, d_key) = Self::dir_key(map_dir);
+        let prefix = format!("{d_key}|");
+        {
+            let mut debounces = self
+                .inner
+                .pending_debounces
+                .lock()
+                .expect("debounce lock poisoned");
+            debounces.retain(|k, _| !k.starts_with(&prefix));
+        }
+        let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
+        if let Some(state) = watchers.get_mut(&d_key) {
+            state.suppress_all_until = None;
+        }
+    }
+
+    pub fn suppress_paths_batch(&self, map_dir: &Path, target_paths: &[PathBuf], duration_ms: u64) {
+        if target_paths.is_empty() {
+            return;
+        }
+        let (norm_dir, d_key) = Self::dir_key(map_dir);
+        let expiry = Instant::now() + Duration::from_millis(duration_ms);
+        let mut keys = Vec::with_capacity(target_paths.len());
+        for target_path in target_paths {
+            let rel = if target_path.is_absolute() {
+                match norm_rel(&norm_dir, target_path) {
+                    Some(r) => r,
+                    None => continue,
+                }
+            } else {
+                target_path.to_string_lossy().replace('\\', "/")
+            };
+            if rel.is_empty() || rel == "." || rel.starts_with("..") {
+                continue;
+            }
+            keys.push(norm_key(&rel));
+        }
+        if keys.is_empty() {
+            return;
+        }
+        let key_set: HashSet<&str> = keys.iter().map(|s| s.as_str()).collect();
+        {
+            let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
+            let state = watchers
+                .entry(d_key.clone())
+                .or_insert_with(|| WatcherState::new(norm_dir.clone()));
+            for k in &keys {
+                state.suppressed_paths.insert(k.clone(), expiry);
+            }
+        }
+        let mut debounces = self
+            .inner
+            .pending_debounces
+            .lock()
+            .expect("debounce lock poisoned");
+        debounces.retain(|_, pending| {
+            if pending.dir_key != d_key {
+                return true;
+            }
+            if let Some(pending_rel) = norm_rel(&norm_dir, &pending.full_path) {
+                let pk = norm_key(&pending_rel);
+                if key_set.contains(pk.as_str()) {
+                    return false;
+                }
+                let mut prefix = String::new();
+                for (i, part) in pk.split('/').enumerate() {
+                    if i > 0 {
+                        prefix.push('/');
+                    }
+                    prefix.push_str(part);
+                    if key_set.contains(prefix.as_str()) {
+                        return false;
+                    }
+                }
+            }
+            true
+        });
+    }
+
+    pub fn seed_file_hashes_from_paths(&self, map_dir: &Path, paths: &[PathBuf]) {
+        if paths.is_empty() {
+            return;
+        }
+        let (norm_dir, d_key) = Self::dir_key(map_dir);
+        let mut updates = Vec::with_capacity(paths.len());
+        for p in paths {
+            let Some(rel) = norm_rel(&norm_dir, p) else {
+                continue;
+            };
+            if is_ignored_rel_path(&rel) {
+                continue;
+            }
+            if let Ok(content) = fs::read_to_string(p) {
+                let resolved = sync_engine::resolve_instance_path_from_file(&norm_dir, p);
+                updates.push((rel, hash_text(&content), resolved));
+            }
+        }
+        if updates.is_empty() {
+            return;
+        }
+        let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
+        if let Some(state) = watchers.get_mut(&d_key) {
+            for (rel, hash, resolved) in updates {
+                if let Some(res) = resolved {
+                    state.known_files.insert(rel.clone(), res);
+                }
+                state.known_hashes.insert(rel, hash);
+            }
+        }
+    }
+
+    pub fn refresh_tree_after_studio_write(&self, map_dir: &Path) {
+        let (norm_dir, d_key) = Self::dir_key(map_dir);
+        let (scanned_dirs, scanned_files) = Self::scan_tree_unlocked(&norm_dir);
+        let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
+        if let Some(state) = watchers.get_mut(&d_key) {
+            state.known_dirs = scanned_dirs;
+            state.known_files = scanned_files;
+        }
+    }
+
+    pub fn record_studio_paths(&self, map_dir: &Path, touched: &[PathBuf]) {
+        let (norm_dir, d_key) = Self::dir_key(map_dir);
+        let mut dir_adds = Vec::new();
+        let mut file_updates = Vec::new();
+        let mut removals = Vec::new();
+        for p in touched {
+            let Some(rel) = norm_rel(&norm_dir, p) else {
+                continue;
+            };
+            if is_ignored_rel_path(&rel) {
+                continue;
+            }
+            if p.exists() {
+                if p.is_dir() {
+                    dir_adds.push(rel);
+                } else if p.is_file() {
+                    let resolved = sync_engine::resolve_instance_path_from_file(&norm_dir, p);
+                    let hash = fs::read_to_string(p).ok().map(|c| hash_text(&c));
+                    file_updates.push((rel, resolved, hash));
+                }
+            } else {
+                removals.push(rel);
+            }
+        }
+        let mut watchers = self.inner.watchers.lock().expect("watchers lock poisoned");
+        if let Some(state) = watchers.get_mut(&d_key) {
+            for r in removals {
+                let prefix = format!("{r}/");
+                state.known_files.retain(|k, _| k != &r && !k.starts_with(&prefix));
+                state.known_hashes.retain(|k, _| k != &r && !k.starts_with(&prefix));
+                state.known_dirs.retain(|k| k != &r && !k.starts_with(&prefix));
+            }
+            for d in dir_adds {
+                let parts: Vec<&str> = d.split('/').collect();
+                for i in 1..=parts.len() {
+                    state.known_dirs.insert(parts[..i].join("/"));
+                }
+            }
+            for (rel, resolved, hash) in file_updates {
+                let parts: Vec<&str> = rel.split('/').collect();
+                for i in 1..parts.len() {
+                    state.known_dirs.insert(parts[..i].join("/"));
+                }
+                if let Some(res) = resolved {
+                    state.known_files.insert(rel.clone(), res);
+                }
+                if let Some(h) = hash {
+                    state.known_hashes.insert(rel, h);
+                }
+            }
         }
     }
 
@@ -809,6 +1049,22 @@ impl FileWatcher {
         };
 
         let content = fs::read_to_string(full_path).ok()?;
+        let new_hash = hash_text(&content);
+
+        // Deduplicate unchanged file events (prevents late OS notification echo storms for GUIs, Models, Lighting, Settings, Scripts)
+        {
+            let mut watchers = inner.watchers.lock().expect("watchers lock poisoned");
+            if let Some(state) = watchers.get_mut(dir_key) {
+                if was_known_file {
+                    if let Some(prev_hash) = state.known_hashes.get(rel_path) {
+                        if prev_hash == &new_hash {
+                            return None;
+                        }
+                    }
+                }
+                state.known_hashes.insert(rel_path.to_string(), new_hash.clone());
+            }
+        }
 
         match resolved {
             ResolvedFileTarget::Gui { path } => {
@@ -903,7 +1159,6 @@ impl FileWatcher {
             } => {
                 let mut manifest = sync_engine::load_manifest(map_dir);
                 let key = path.join("/");
-                let new_hash = hash_text(&content);
                 if was_known_file {
                     if let Some(existing) = manifest.scripts.get(&key) {
                         if existing.hash == new_hash && existing.rel_file == rel_path {

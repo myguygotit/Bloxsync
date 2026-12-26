@@ -41,9 +41,67 @@ local syncDepth = 0
 local remotePlaytestActive = false
 local forceImmediatePoll = false
 local cachedPlaceNames = {}
+local failedPlaceNameRetryAt = {}
 local lastObservedPlaceId = game.PlaceId
 local lastLoggedMapKey = nil
 local lastHandshakeError = nil
+local FRAME_BUDGET_SEC = 0.010
+
+local function newYieldBudget()
+    return { t = os.clock() }
+end
+
+local function maybeYield(budget)
+    if budget and (os.clock() - budget.t) >= FRAME_BUDGET_SEC then
+        task.wait()
+        budget.t = os.clock()
+    end
+end
+
+local function colorMatches(c, arr)
+    return c and arr
+        and math.abs(math.floor(c.R * 255) - arr[1]) <= 1
+        and math.abs(math.floor(c.G * 255) - arr[2]) <= 1
+        and math.abs(math.floor(c.B * 255) - arr[3]) <= 1
+end
+
+local function udim2Matches(u, arr)
+    return u and arr and arr[1] and arr[2]
+        and math.abs(u.X.Scale - arr[1][1]) < 1e-4
+        and math.abs(u.X.Offset - arr[1][2]) < 1e-4
+        and math.abs(u.Y.Scale - arr[2][1]) < 1e-4
+        and math.abs(u.Y.Offset - arr[2][2]) < 1e-4
+end
+
+local function udimMatches(u, arr)
+    return u and arr
+        and math.abs(u.Scale - arr[1]) < 1e-4
+        and math.abs(u.Offset - arr[2]) < 1e-4
+end
+
+local function vec2Matches(v, arr)
+    return v and arr
+        and math.abs(v.X - arr[1]) < 1e-4
+        and math.abs(v.Y - arr[2]) < 1e-4
+end
+
+local function pivotMatches(cf, pos, ori)
+    local p = cf.Position
+    if math.abs(p.X - (pos[1] or 0)) > 0.005
+        or math.abs(p.Y - (pos[2] or 0)) > 0.005
+        or math.abs(p.Z - (pos[3] or 0)) > 0.005
+    then
+        return false
+    end
+    local rx, ry, rz = cf:ToEulerAnglesXYZ()
+    if math.abs(math.deg(rx) - (ori[1] or 0)) > 0.05
+        or math.abs(math.deg(ry) - (ori[2] or 0)) > 0.05
+        or math.abs(math.deg(rz) - (ori[3] or 0)) > 0.05
+    then
+        return false
+    end
+    return true
+end
 
 local function isSyncingNow()
     return syncDepth > 0
@@ -305,6 +363,8 @@ local function getPlaceMetadata()
         if placeId > 0 then
             if cachedPlaceNames[placeId] then
                 placeName = cachedPlaceNames[placeId]
+            elseif failedPlaceNameRetryAt[placeId] and os.clock() < failedPlaceNameRetryAt[placeId] then
+                placeName = "Place_" .. tostring(placeId)
             else
                 local success, info = pcall(function()
                     return MarketplaceService:GetProductInfo(placeId)
@@ -313,6 +373,7 @@ local function getPlaceMetadata()
                     placeName = info.Name
                     cachedPlaceNames[placeId] = placeName
                 else
+                    failedPlaceNameRetryAt[placeId] = os.clock() + 60
                     placeName = "Place_" .. tostring(placeId)
                 end
             end
@@ -521,11 +582,22 @@ local function collectLightingAndWorld()
     return lightingProps, worldProps
 end
 
--- Collect Scripts, Models, and GUIs
+-- Collect Scripts, Models, and GUIs (frame-budget yielded, zero ancestor-array cloning)
+local function cloneArray(src)
+    local out = table.create(#src)
+    for i = 1, #src do
+        out[i] = src[i]
+    end
+    return out
+end
+
 local function collectData()
     local scriptsList = {}
     local modelsList = {}
     local guisList = {}
+    local budget = newYieldBudget()
+    local scanModels = serverSettings.importModels ~= false
+    local visited = 0
 
     -- 1. StarterGui Tree
     for _, gui in ipairs(StarterGui:GetChildren()) do
@@ -534,6 +606,7 @@ local function collectData()
             if tree then
                 table.insert(guisList, { name = gui.Name, tree = tree })
             end
+            maybeYield(budget)
         end
     end
 
@@ -556,57 +629,60 @@ local function collectData()
     if scs then table.insert(scannedServices, { service = scs, name = "StarterPlayer/StarterCharacterScripts" }) end
 
     local function traverse(instance, currentPath, containerTypes)
-        for _, child in ipairs(instance:GetChildren()) do
+        local children = instance:GetChildren()
+        for _, child in ipairs(children) do
+            visited = visited + 1
+            if visited % 120 == 0 then
+                maybeYield(budget)
+            end
+
             local childName = child.Name
-            local childPath = {}
-            for _, seg in ipairs(currentPath) do table.insert(childPath, seg) end
-            table.insert(childPath, childName)
+            local pathLen = #currentPath + 1
+            currentPath[pathLen] = childName
 
             if child:IsA("LuaSourceContainer") then
-                local hasChildScripts = false
-                for _, sub in ipairs(child:GetChildren()) do
-                    if sub:IsA("LuaSourceContainer") then
-                        hasChildScripts = true
-                        break
-                    end
-                end
-
+                local childHasScripts = hasChildScripts(child)
                 local runContext = getScriptRunContext(child)
 
                 table.insert(scriptsList, {
-                    path = childPath,
+                    path = cloneArray(currentPath),
                     className = child.ClassName,
                     runContext = runContext,
-                    hasChildren = hasChildScripts,
+                    hasChildren = childHasScripts,
                     source = child.Source,
-                    containerTypes = containerTypes
+                    containerTypes = cloneArray(containerTypes)
                 })
 
-                traverse(child, childPath, containerTypes)
+                traverse(child, currentPath, containerTypes)
             else
-                if child:IsA("Model") then
-                    local pivot = child:GetPivot()
-                    local rx, ry, rz = pivot:ToEulerAnglesXYZ()
-                    table.insert(modelsList, {
-                        name = childName,
-                        path = childPath,
-                        className = child.ClassName,
-                        position = { pivot.Position.X, pivot.Position.Y, pivot.Position.Z },
-                        orientation = { math.deg(rx), math.deg(ry), math.deg(rz) },
-                        primaryPart = child.PrimaryPart and child.PrimaryPart.Name or nil
-                    })
+                if scanModels and child:IsA("Model") then
+                    local okPivot, pivot = pcall(function() return child:GetPivot() end)
+                    if okPivot and pivot then
+                        local rx, ry, rz = pivot:ToEulerAnglesXYZ()
+                        table.insert(modelsList, {
+                            name = childName,
+                            path = cloneArray(currentPath),
+                            className = child.ClassName,
+                            position = { pivot.Position.X, pivot.Position.Y, pivot.Position.Z },
+                            orientation = { math.deg(rx), math.deg(ry), math.deg(rz) },
+                            primaryPart = child.PrimaryPart and child.PrimaryPart.Name or nil
+                        })
+                    end
                 end
 
-                local nextContainers = {}
-                for _, c in ipairs(containerTypes) do table.insert(nextContainers, c) end
-                table.insert(nextContainers, {
+                local ctLen = #containerTypes + 1
+                containerTypes[ctLen] = {
                     name = childName,
                     className = child.ClassName,
-                    path = table.concat(childPath, "/")
-                })
+                    path = table.concat(currentPath, "/")
+                }
 
-                traverse(child, childPath, nextContainers)
+                traverse(child, currentPath, containerTypes)
+
+                containerTypes[ctLen] = nil
             end
+
+            currentPath[pathLen] = nil
         end
     end
 
@@ -614,6 +690,7 @@ local function collectData()
         local rootParts = {}
         for part in string.gmatch(entry.name, "[^/]+") do table.insert(rootParts, part) end
         traverse(entry.service, rootParts, {})
+        maybeYield(budget)
     end
 
     local lightingData, worldSettings = collectLightingAndWorld()
@@ -693,13 +770,20 @@ local pendingAncestryOldPath = setmetatable({}, { __mode = "k" })
 local sourceSeq = setmetatable({}, { __mode = "k" })
 
 local function shouldTrack(inst)
-    return inst:IsA("LuaSourceContainer")
-        or inst:IsA("ScreenGui")
-        or inst:IsA("BillboardGui")
-        or inst:IsA("SurfaceGui")
-        or inst:IsA("Model")
-        or inst:IsA("Folder")
-        or inst:IsA("Tool")
+    if inst:IsA("LuaSourceContainer") then
+        return true
+    end
+    if inst:IsA("ScreenGui") or inst:IsA("BillboardGui") or inst:IsA("SurfaceGui") then
+        return inst.Parent == StarterGui
+    end
+    -- Avoid attaching persistent Name/AncestryChanged listeners to tens of thousands of static Models/Folders inside Models or GUIs
+    if inst:IsA("Folder") or inst:IsA("Tool") then
+        return not inst:FindFirstAncestorOfClass("Model")
+            and not inst:FindFirstAncestorOfClass("ScreenGui")
+            and not inst:FindFirstAncestorOfClass("BillboardGui")
+            and not inst:FindFirstAncestorOfClass("SurfaceGui")
+    end
+    return false
 end
 
 local function getInstancePath(inst)
@@ -720,10 +804,12 @@ local function suppressSubtreeDelete(inst, duration)
     end
 end
 
--- Apply Declarative GUI Tree to Real Roblox GUI
-local function applyGuiTree(parentInst, node)
-    if not node or not node.ClassName then return end
+-- Apply Declarative GUI Tree to Real Roblox GUI (diff-only + yielded)
+local function applyGuiTree(parentInst, node, budget)
+    if not node or not node.ClassName then return false end
+    maybeYield(budget)
 
+    local changed = false
     local existing = parentInst:FindFirstChild(node.Name)
     local target = existing
     if not target or target.ClassName ~= node.ClassName then
@@ -735,122 +821,148 @@ local function applyGuiTree(parentInst, node)
         suppressAddUntil[target] = os.clock() + 1.0
         target.Name = node.Name or node.ClassName
         target.Parent = parentInst
+        changed = true
     end
 
     if target:IsA("ScreenGui") then
         pcall(function()
-            if node.Enabled ~= nil then target.Enabled = node.Enabled end
-            if node.ResetOnSpawn ~= nil then target.ResetOnSpawn = node.ResetOnSpawn end
+            if node.Enabled ~= nil and target.Enabled ~= node.Enabled then target.Enabled = node.Enabled; changed = true end
+            if node.ResetOnSpawn ~= nil and target.ResetOnSpawn ~= node.ResetOnSpawn then target.ResetOnSpawn = node.ResetOnSpawn; changed = true end
         end)
     elseif target:IsA("BillboardGui") or target:IsA("SurfaceGui") then
         pcall(function()
-            if node.Enabled ~= nil then target.Enabled = node.Enabled end
+            if node.Enabled ~= nil and target.Enabled ~= node.Enabled then target.Enabled = node.Enabled; changed = true end
         end)
     end
 
     if target:IsA("GuiObject") then
         pcall(function()
-            if node.Visible ~= nil then target.Visible = node.Visible end
-            if node.Size then target.Size = UDim2.new(node.Size[1][1], node.Size[1][2], node.Size[2][1], node.Size[2][2]) end
-            if node.Position then target.Position = UDim2.new(node.Position[1][1], node.Position[1][2], node.Position[2][1], node.Position[2][2]) end
-            if node.AnchorPoint then target.AnchorPoint = Vector2.new(node.AnchorPoint[1], node.AnchorPoint[2]) end
-            if node.BackgroundColor3 then target.BackgroundColor3 = Color3.fromRGB(node.BackgroundColor3[1], node.BackgroundColor3[2], node.BackgroundColor3[3]) end
-            if node.BackgroundTransparency ~= nil then target.BackgroundTransparency = node.BackgroundTransparency end
-            if node.ZIndex ~= nil then target.ZIndex = node.ZIndex end
-            if node.ClipsDescendants ~= nil then target.ClipsDescendants = node.ClipsDescendants end
+            if node.Visible ~= nil and target.Visible ~= node.Visible then target.Visible = node.Visible; changed = true end
+            if node.Size and not udim2Matches(target.Size, node.Size) then target.Size = UDim2.new(node.Size[1][1], node.Size[1][2], node.Size[2][1], node.Size[2][2]); changed = true end
+            if node.Position and not udim2Matches(target.Position, node.Position) then target.Position = UDim2.new(node.Position[1][1], node.Position[1][2], node.Position[2][1], node.Position[2][2]); changed = true end
+            if node.AnchorPoint and not vec2Matches(target.AnchorPoint, node.AnchorPoint) then target.AnchorPoint = Vector2.new(node.AnchorPoint[1], node.AnchorPoint[2]); changed = true end
+            if node.BackgroundColor3 and not colorMatches(target.BackgroundColor3, node.BackgroundColor3) then target.BackgroundColor3 = Color3.fromRGB(node.BackgroundColor3[1], node.BackgroundColor3[2], node.BackgroundColor3[3]); changed = true end
+            if node.BackgroundTransparency ~= nil and math.abs(target.BackgroundTransparency - node.BackgroundTransparency) > 1e-4 then target.BackgroundTransparency = node.BackgroundTransparency; changed = true end
+            if node.ZIndex ~= nil and target.ZIndex ~= node.ZIndex then target.ZIndex = node.ZIndex; changed = true end
+            if node.ClipsDescendants ~= nil and target.ClipsDescendants ~= node.ClipsDescendants then target.ClipsDescendants = node.ClipsDescendants; changed = true end
         end)
     end
 
     if target:IsA("TextLabel") or target:IsA("TextButton") or target:IsA("TextBox") then
         pcall(function()
-            if node.Text ~= nil then target.Text = node.Text end
-            if node.TextColor3 then target.TextColor3 = Color3.fromRGB(node.TextColor3[1], node.TextColor3[2], node.TextColor3[3]) end
-            if node.TextSize ~= nil then target.TextSize = node.TextSize end
-            if node.Font and Enum.Font[node.Font] then target.Font = Enum.Font[node.Font] end
-            if node.TextScaled ~= nil then target.TextScaled = node.TextScaled end
-            if node.TextWrapped ~= nil then target.TextWrapped = node.TextWrapped end
-            if node.TextXAlignment and Enum.TextXAlignment[node.TextXAlignment] then target.TextXAlignment = Enum.TextXAlignment[node.TextXAlignment] end
-            if node.TextYAlignment and Enum.TextYAlignment[node.TextYAlignment] then target.TextYAlignment = Enum.TextYAlignment[node.TextYAlignment] end
+            if node.Text ~= nil and target.Text ~= node.Text then target.Text = node.Text; changed = true end
+            if node.TextColor3 and not colorMatches(target.TextColor3, node.TextColor3) then target.TextColor3 = Color3.fromRGB(node.TextColor3[1], node.TextColor3[2], node.TextColor3[3]); changed = true end
+            if node.TextSize ~= nil and math.abs(target.TextSize - node.TextSize) > 1e-4 then target.TextSize = node.TextSize; changed = true end
+            if node.Font and Enum.Font[node.Font] and target.Font ~= Enum.Font[node.Font] then target.Font = Enum.Font[node.Font]; changed = true end
+            if node.TextScaled ~= nil and target.TextScaled ~= node.TextScaled then target.TextScaled = node.TextScaled; changed = true end
+            if node.TextWrapped ~= nil and target.TextWrapped ~= node.TextWrapped then target.TextWrapped = node.TextWrapped; changed = true end
+            if node.TextXAlignment and Enum.TextXAlignment[node.TextXAlignment] and target.TextXAlignment ~= Enum.TextXAlignment[node.TextXAlignment] then target.TextXAlignment = Enum.TextXAlignment[node.TextXAlignment]; changed = true end
+            if node.TextYAlignment and Enum.TextYAlignment[node.TextYAlignment] and target.TextYAlignment ~= Enum.TextYAlignment[node.TextYAlignment] then target.TextYAlignment = Enum.TextYAlignment[node.TextYAlignment]; changed = true end
         end)
     end
 
     if target:IsA("ImageLabel") or target:IsA("ImageButton") then
         pcall(function()
-            if node.Image ~= nil then target.Image = node.Image end
-            if node.ImageColor3 then target.ImageColor3 = Color3.fromRGB(node.ImageColor3[1], node.ImageColor3[2], node.ImageColor3[3]) end
-            if node.ImageTransparency ~= nil then target.ImageTransparency = node.ImageTransparency end
+            if node.Image ~= nil and target.Image ~= node.Image then target.Image = node.Image; changed = true end
+            if node.ImageColor3 and not colorMatches(target.ImageColor3, node.ImageColor3) then target.ImageColor3 = Color3.fromRGB(node.ImageColor3[1], node.ImageColor3[2], node.ImageColor3[3]); changed = true end
+            if node.ImageTransparency ~= nil and math.abs(target.ImageTransparency - node.ImageTransparency) > 1e-4 then target.ImageTransparency = node.ImageTransparency; changed = true end
         end)
     end
 
     if target:IsA("UICorner") and node.CornerRadius then
-        target.CornerRadius = UDim.new(node.CornerRadius[1], node.CornerRadius[2])
+        if not udimMatches(target.CornerRadius, node.CornerRadius) then
+            target.CornerRadius = UDim.new(node.CornerRadius[1], node.CornerRadius[2])
+            changed = true
+        end
     elseif target:IsA("UIStroke") then
-        if node.Color then target.Color = Color3.fromRGB(node.Color[1], node.Color[2], node.Color[3]) end
-        if node.Thickness ~= nil then target.Thickness = node.Thickness end
-        if node.Transparency ~= nil then target.Transparency = node.Transparency end
+        if node.Color and not colorMatches(target.Color, node.Color) then target.Color = Color3.fromRGB(node.Color[1], node.Color[2], node.Color[3]); changed = true end
+        if node.Thickness ~= nil and math.abs(target.Thickness - node.Thickness) > 1e-4 then target.Thickness = node.Thickness; changed = true end
+        if node.Transparency ~= nil and math.abs(target.Transparency - node.Transparency) > 1e-4 then target.Transparency = node.Transparency; changed = true end
     elseif target:IsA("CanvasGroup") and node.GroupTransparency ~= nil then
-        target.GroupTransparency = node.GroupTransparency
+        if math.abs(target.GroupTransparency - node.GroupTransparency) > 1e-4 then
+            target.GroupTransparency = node.GroupTransparency
+            changed = true
+        end
     end
 
     if node.Children and type(node.Children) == "table" then
         for _, childNode in ipairs(node.Children) do
-            applyGuiTree(target, childNode)
+            if applyGuiTree(target, childNode, budget) then
+                changed = true
+            end
         end
     end
+    return changed
 end
 
--- Apply Lighting Update
-local function applyLightingUpdate(data)
-    if not data then return end
-    ChangeHistoryService:SetWaypoint("BloxSync_LightingBefore")
+-- Apply Lighting Update (diff-only; optional waypoint control)
+local function applyLightingUpdate(data, useWaypoints)
+    if not data then return false end
+    if useWaypoints ~= false then
+        ChangeHistoryService:SetWaypoint("BloxSync_LightingBefore")
+    end
 
-    if data.ClockTime ~= nil then Lighting.ClockTime = data.ClockTime end
-    if data.Brightness ~= nil then Lighting.Brightness = data.Brightness end
-    if data.Ambient then Lighting.Ambient = Color3.fromRGB(data.Ambient[1], data.Ambient[2], data.Ambient[3]) end
-    if data.OutdoorAmbient then Lighting.OutdoorAmbient = Color3.fromRGB(data.OutdoorAmbient[1], data.OutdoorAmbient[2], data.OutdoorAmbient[3]) end
-    if data.FogColor then Lighting.FogColor = Color3.fromRGB(data.FogColor[1], data.FogColor[2], data.FogColor[3]) end
-    if data.FogStart ~= nil then Lighting.FogStart = data.FogStart end
-    if data.FogEnd ~= nil then Lighting.FogEnd = data.FogEnd end
-    if data.ExposureCompensation ~= nil then Lighting.ExposureCompensation = data.ExposureCompensation end
-    if data.GeographicLatitude ~= nil then Lighting.GeographicLatitude = data.GeographicLatitude end
+    local changed = false
+    if data.ClockTime ~= nil and math.abs(Lighting.ClockTime - data.ClockTime) > 1e-4 then Lighting.ClockTime = data.ClockTime; changed = true end
+    if data.Brightness ~= nil and math.abs(Lighting.Brightness - data.Brightness) > 1e-4 then Lighting.Brightness = data.Brightness; changed = true end
+    if data.Ambient and not colorMatches(Lighting.Ambient, data.Ambient) then Lighting.Ambient = Color3.fromRGB(data.Ambient[1], data.Ambient[2], data.Ambient[3]); changed = true end
+    if data.OutdoorAmbient and not colorMatches(Lighting.OutdoorAmbient, data.OutdoorAmbient) then Lighting.OutdoorAmbient = Color3.fromRGB(data.OutdoorAmbient[1], data.OutdoorAmbient[2], data.OutdoorAmbient[3]); changed = true end
+    if data.FogColor and not colorMatches(Lighting.FogColor, data.FogColor) then Lighting.FogColor = Color3.fromRGB(data.FogColor[1], data.FogColor[2], data.FogColor[3]); changed = true end
+    if data.FogStart ~= nil and math.abs(Lighting.FogStart - data.FogStart) > 1e-4 then Lighting.FogStart = data.FogStart; changed = true end
+    if data.FogEnd ~= nil and math.abs(Lighting.FogEnd - data.FogEnd) > 1e-4 then Lighting.FogEnd = data.FogEnd; changed = true end
+    if data.ExposureCompensation ~= nil and math.abs(Lighting.ExposureCompensation - data.ExposureCompensation) > 1e-4 then Lighting.ExposureCompensation = data.ExposureCompensation; changed = true end
+    if data.GeographicLatitude ~= nil and math.abs(Lighting.GeographicLatitude - data.GeographicLatitude) > 1e-4 then Lighting.GeographicLatitude = data.GeographicLatitude; changed = true end
 
     if data.Effects and type(data.Effects) == "table" then
         for _, eff in ipairs(data.Effects) do
-            local existing = Lighting:FindFirstChild(eff.Name) or Instance.new(eff.ClassName)
-            existing.Name = eff.Name
-            if existing:IsA("Atmosphere") then
-                if eff.Density ~= nil then existing.Density = eff.Density end
-                if eff.Offset ~= nil then existing.Offset = eff.Offset end
-                if eff.Haze ~= nil then existing.Haze = eff.Haze end
-                if eff.Glare ~= nil then existing.Glare = eff.Glare end
-                if eff.Color then existing.Color = Color3.fromRGB(eff.Color[1], eff.Color[2], eff.Color[3]) end
-            elseif existing:IsA("ColorCorrectionEffect") then
-                if eff.Brightness ~= nil then existing.Brightness = eff.Brightness end
-                if eff.Contrast ~= nil then existing.Contrast = eff.Contrast end
-                if eff.Saturation ~= nil then existing.Saturation = eff.Saturation end
-                if eff.TintColor then existing.TintColor = Color3.fromRGB(eff.TintColor[1], eff.TintColor[2], eff.TintColor[3]) end
-            elseif existing:IsA("BloomEffect") then
-                if eff.Intensity ~= nil then existing.Intensity = eff.Intensity end
-                if eff.Size ~= nil then existing.Size = eff.Size end
-                if eff.Threshold ~= nil then existing.Threshold = eff.Threshold end
-            elseif existing:IsA("SunRaysEffect") then
-                if eff.Intensity ~= nil then existing.Intensity = eff.Intensity end
-                if eff.Spread ~= nil then existing.Spread = eff.Spread end
+            local existing = Lighting:FindFirstChild(eff.Name)
+            if not existing then
+                existing = Instance.new(eff.ClassName)
+                existing.Name = eff.Name
+                existing.Parent = Lighting
+                changed = true
             end
-            existing.Parent = Lighting
+            if existing:IsA("Atmosphere") then
+                if eff.Density ~= nil and math.abs(existing.Density - eff.Density) > 1e-4 then existing.Density = eff.Density; changed = true end
+                if eff.Offset ~= nil and math.abs(existing.Offset - eff.Offset) > 1e-4 then existing.Offset = eff.Offset; changed = true end
+                if eff.Haze ~= nil and math.abs(existing.Haze - eff.Haze) > 1e-4 then existing.Haze = eff.Haze; changed = true end
+                if eff.Glare ~= nil and math.abs(existing.Glare - eff.Glare) > 1e-4 then existing.Glare = eff.Glare; changed = true end
+                if eff.Color and not colorMatches(existing.Color, eff.Color) then existing.Color = Color3.fromRGB(eff.Color[1], eff.Color[2], eff.Color[3]); changed = true end
+            elseif existing:IsA("ColorCorrectionEffect") then
+                if eff.Brightness ~= nil and math.abs(existing.Brightness - eff.Brightness) > 1e-4 then existing.Brightness = eff.Brightness; changed = true end
+                if eff.Contrast ~= nil and math.abs(existing.Contrast - eff.Contrast) > 1e-4 then existing.Contrast = eff.Contrast; changed = true end
+                if eff.Saturation ~= nil and math.abs(existing.Saturation - eff.Saturation) > 1e-4 then existing.Saturation = eff.Saturation; changed = true end
+                if eff.TintColor and not colorMatches(existing.TintColor, eff.TintColor) then existing.TintColor = Color3.fromRGB(eff.TintColor[1], eff.TintColor[2], eff.TintColor[3]); changed = true end
+            elseif existing:IsA("BloomEffect") then
+                if eff.Intensity ~= nil and math.abs(existing.Intensity - eff.Intensity) > 1e-4 then existing.Intensity = eff.Intensity; changed = true end
+                if eff.Size ~= nil and math.abs(existing.Size - eff.Size) > 1e-4 then existing.Size = eff.Size; changed = true end
+                if eff.Threshold ~= nil and math.abs(existing.Threshold - eff.Threshold) > 1e-4 then existing.Threshold = eff.Threshold; changed = true end
+            elseif existing:IsA("SunRaysEffect") then
+                if eff.Intensity ~= nil and math.abs(existing.Intensity - eff.Intensity) > 1e-4 then existing.Intensity = eff.Intensity; changed = true end
+                if eff.Spread ~= nil and math.abs(existing.Spread - eff.Spread) > 1e-4 then existing.Spread = eff.Spread; changed = true end
+            end
         end
     end
 
-    ChangeHistoryService:SetWaypoint("BloxSync_LightingAfter")
-    print("[BloxSync] Applied Lighting settings from IDE.")
+    if useWaypoints ~= false then
+        ChangeHistoryService:SetWaypoint("BloxSync_LightingAfter")
+    end
+    if changed and useWaypoints ~= false then
+        print("[BloxSync] Applied Lighting settings from IDE.")
+    end
+    return changed
 end
 
--- Apply World Settings
-local function applyWorldSettings(data)
-    if not data then return end
-    if data.Gravity ~= nil then Workspace.Gravity = data.Gravity end
-    if data.FallenPartsDestroyHeight ~= nil then Workspace.FallenPartsDestroyHeight = data.FallenPartsDestroyHeight end
-    print("[BloxSync] Applied World Settings from IDE.")
+-- Apply World Settings (diff-only)
+local function applyWorldSettings(data, quiet)
+    if not data then return false end
+    local changed = false
+    if data.Gravity ~= nil and math.abs(Workspace.Gravity - data.Gravity) > 1e-4 then Workspace.Gravity = data.Gravity; changed = true end
+    if data.FallenPartsDestroyHeight ~= nil and math.abs(Workspace.FallenPartsDestroyHeight - data.FallenPartsDestroyHeight) > 1e-4 then Workspace.FallenPartsDestroyHeight = data.FallenPartsDestroyHeight; changed = true end
+    if changed and not quiet then
+        print("[BloxSync] Applied World Settings from IDE.")
+    end
+    return changed
 end
 
 local function resolveServiceRoot(pathArray)
@@ -959,19 +1071,75 @@ local function findInstanceByPath(pathArray)
     return current
 end
 
-local function applyModelTransform(pathArray, modelData)
-    if not pathArray or not modelData then return end
-    local inst = findInstanceByPath(pathArray)
+local function findUniqueInstanceByPath(pathArray)
+    if not pathArray or #pathArray == 0 then return nil end
+
+    local rootName = pathArray[1]
+    local current = nil
+
+    if rootName == "Workspace" then current = Workspace
+    elseif rootName == "ReplicatedFirst" then current = game:GetService("ReplicatedFirst")
+    elseif rootName == "ReplicatedStorage" then current = game:GetService("ReplicatedStorage")
+    elseif rootName == "ServerScriptService" then current = game:GetService("ServerScriptService")
+    elseif rootName == "ServerStorage" then current = game:GetService("ServerStorage")
+    elseif rootName == "StarterGui" then current = StarterGui
+    elseif rootName == "StarterPack" then current = game:GetService("StarterPack")
+    elseif rootName == "Lighting" then current = Lighting
+    elseif rootName == "StarterPlayer" then current = game:GetService("StarterPlayer")
+    else
+        current = Workspace:FindFirstChild(rootName)
+    end
+
+    if not current then return nil end
+
+    for i = 2, #pathArray do
+        local seg = pathArray[i]
+        local match = nil
+        local count = 0
+        for _, child in ipairs(current:GetChildren()) do
+            if child.Name == seg then
+                count = count + 1
+                match = child
+                if count > 1 then
+                    return nil -- Ambiguous duplicate sibling name: never move the wrong instance!
+                end
+            end
+        end
+        if not match then return nil end
+        current = match
+    end
+
+    return current
+end
+
+local function applyModelTransform(pathArray, modelData, useWaypoints, quiet)
+    if not pathArray or not modelData then return false end
+    if serverSettings.importModels == false or serverSettings.importModelLocations == false then
+        return false
+    end
+    local inst = findUniqueInstanceByPath(pathArray)
     if inst and inst:IsA("Model") and modelData.position then
         local pos = modelData.position
         local ori = modelData.orientation or { 0, 0, 0 }
+        local okCur, curPivot = pcall(function() return inst:GetPivot() end)
+        if okCur and curPivot and pivotMatches(curPivot, pos, ori) then
+            return false
+        end
         local targetCFrame = CFrame.new(pos[1] or 0, pos[2] or 0, pos[3] or 0)
             * CFrame.fromEulerAnglesXYZ(math.rad(ori[1] or 0), math.rad(ori[2] or 0), math.rad(ori[3] or 0))
-        ChangeHistoryService:SetWaypoint("BloxSync_ModelMoveBefore")
+        if useWaypoints ~= false then
+            ChangeHistoryService:SetWaypoint("BloxSync_ModelMoveBefore")
+        end
         pcall(function() inst:PivotTo(targetCFrame) end)
-        ChangeHistoryService:SetWaypoint("BloxSync_ModelMoveAfter")
-        print("[BloxSync] Updated Model transform: " .. table.concat(pathArray, "."))
+        if useWaypoints ~= false then
+            ChangeHistoryService:SetWaypoint("BloxSync_ModelMoveAfter")
+        end
+        if not quiet then
+            print("[BloxSync] Updated Model transform: " .. table.concat(pathArray, "."))
+        end
+        return true
     end
+    return false
 end
 
 -- Studio -> IDE Realtime Listeners
@@ -1292,12 +1460,19 @@ local function hookContainer(container)
         })
         if not deleteFlushScheduled then
             deleteFlushScheduled = true
-            task.defer(flushPendingDeletes)
+            task.defer(function()
+                task.spawn(flushPendingDeletes)
+            end)
         end
     end)
 
-    for _, desc in ipairs(container:GetDescendants()) do
-        trackInstance(desc)
+    local budget = newYieldBudget()
+    local descendants = container:GetDescendants()
+    for i = 1, #descendants do
+        trackInstance(descendants[i])
+        if i % 200 == 0 then
+            maybeYield(budget)
+        end
     end
 end
 
@@ -1323,8 +1498,22 @@ local function applyServerEvents(events)
     if not events or #events == 0 then return end
 
     beginSync()
+    local quietLogs = #events > 5
+    local appliedCount = 0
+    local lastLogText = nil
+    local budget = newYieldBudget()
+    local waypointOpened = false
+
+    local function ensureWaypoint()
+        if not waypointOpened then
+            waypointOpened = true
+            pcall(function() ChangeHistoryService:SetWaypoint("BloxSync_BatchBefore") end)
+        end
+    end
+
     local ok, err = pcall(function()
         for _, ev in ipairs(events) do
+            maybeYield(budget)
             local evOk, evErr = pcall(function()
                 if ev.type == "update" and ev.path and ev.source ~= nil then
                     local inst = resolveOrCreateInstance(ev.path, ev.className, ev.runContext)
@@ -1333,25 +1522,34 @@ local function applyServerEvents(events)
                         lastKnownSource[inst] = ev.source
                         instancePaths[inst] = ev.path
                         if inst.Source ~= ev.source then
+                            ensureWaypoint()
                             inst.Source = ev.source
-                            print("[BloxSync] Updated script: " .. table.concat(ev.path, "."))
-                            ui.logLabel.Text = "Updated: " .. tostring(ev.path[#ev.path])
+                            appliedCount = appliedCount + 1
+                            lastLogText = "Updated: " .. tostring(ev.path[#ev.path])
+                            if not quietLogs then
+                                print("[BloxSync] Updated script: " .. table.concat(ev.path, "."))
+                            end
                         end
                     end
 
                 elseif ev.type == "delete" and ev.path then
                     local inst = findInstanceByPath(ev.path)
                     if inst then
+                        ensureWaypoint()
                         suppressSubtreeDelete(inst, 1.5)
                         instancePaths[inst] = nil
                         pcall(function() inst:Destroy() end)
-                        print("[BloxSync] Deleted in Studio: " .. table.concat(ev.path, "."))
-                        ui.logLabel.Text = "Deleted: " .. tostring(ev.path[#ev.path])
+                        appliedCount = appliedCount + 1
+                        lastLogText = "Deleted: " .. tostring(ev.path[#ev.path])
+                        if not quietLogs then
+                            print("[BloxSync] Deleted in Studio: " .. table.concat(ev.path, "."))
+                        end
                     end
 
                 elseif ev.type == "rename" and ev.oldPath and ev.newPath then
                     local inst = findInstanceByPath(ev.oldPath)
                     if inst then
+                        ensureWaypoint()
                         suppressRenameUntil[inst] = os.clock() + 1.5
                         suppressAddUntil[inst] = os.clock() + 1.5
 
@@ -1376,32 +1574,53 @@ local function applyServerEvents(events)
                             end
                         end
 
-                        print("[BloxSync] Renamed/Moved in Studio: " .. table.concat(ev.oldPath, ".") .. " -> " .. table.concat(ev.newPath, "."))
-                        ui.logLabel.Text = "Renamed: " .. tostring(newName)
+                        appliedCount = appliedCount + 1
+                        lastLogText = "Renamed: " .. tostring(newName)
+                        if not quietLogs then
+                            print("[BloxSync] Renamed/Moved in Studio: " .. table.concat(ev.oldPath, ".") .. " -> " .. table.concat(ev.newPath, "."))
+                        end
                     end
 
                 elseif ev.type == "folder_create" and ev.path then
                     if not findInstanceByPath(ev.path) then
+                        ensureWaypoint()
                         resolveOrCreateInstance(ev.path, "Folder")
-                        ui.logLabel.Text = "Folder: " .. tostring(ev.path[#ev.path])
+                        appliedCount = appliedCount + 1
+                        lastLogText = "Folder: " .. tostring(ev.path[#ev.path])
                     end
 
                 elseif ev.type == "gui_update" and ev.guiTree then
-                    applyGuiTree(StarterGui, ev.guiTree)
-                    print("[BloxSync] Updated GUI: " .. tostring(ev.guiTree.Name))
-                    ui.logLabel.Text = "Updated GUI: " .. tostring(ev.guiTree.Name)
+                    ensureWaypoint()
+                    if applyGuiTree(StarterGui, ev.guiTree, budget) then
+                        appliedCount = appliedCount + 1
+                        lastLogText = "Updated GUI: " .. tostring(ev.guiTree.Name)
+                        if not quietLogs then
+                            print("[BloxSync] Updated GUI: " .. tostring(ev.guiTree.Name))
+                        end
+                    end
 
                 elseif ev.type == "model_update" and ev.path and ev.modelData then
-                    applyModelTransform(ev.path, ev.modelData)
-                    ui.logLabel.Text = "Moved Model: " .. tostring(ev.path[#ev.path])
+                    ensureWaypoint()
+                    if applyModelTransform(ev.path, ev.modelData, false, quietLogs) then
+                        appliedCount = appliedCount + 1
+                        lastLogText = "Moved Model: " .. tostring(ev.path[#ev.path])
+                    end
 
                 elseif ev.type == "lighting_update" and ev.lightingData then
-                    applyLightingUpdate(ev.lightingData)
-                    ui.logLabel.Text = "Updated Lighting"
+                    ensureWaypoint()
+                    if applyLightingUpdate(ev.lightingData, false) then
+                        appliedCount = appliedCount + 1
+                        lastLogText = "Updated Lighting"
+                        if not quietLogs then
+                            print("[BloxSync] Applied Lighting settings from IDE.")
+                        end
+                    end
 
                 elseif ev.type == "game_settings_update" and ev.settingsData then
-                    applyWorldSettings(ev.settingsData)
-                    ui.logLabel.Text = "Updated Game Settings"
+                    if applyWorldSettings(ev.settingsData, quietLogs) then
+                        appliedCount = appliedCount + 1
+                        lastLogText = "Updated Game Settings"
+                    end
                 end
             end)
             if not evOk then
@@ -1409,6 +1628,17 @@ local function applyServerEvents(events)
             end
         end
     end)
+
+    if waypointOpened then
+        pcall(function() ChangeHistoryService:SetWaypoint("BloxSync_BatchAfter") end)
+    end
+    if quietLogs and appliedCount > 0 then
+        print("[BloxSync] Applied batch of " .. tostring(appliedCount) .. " changes from IDE.")
+    end
+    if lastLogText then
+        ui.logLabel.Text = lastLogText
+    end
+
     endSync()
     if not ok then
         warn("[BloxSync] applyServerEvents error: " .. tostring(err))
@@ -1433,8 +1663,16 @@ local function pullFromIDEToStudio()
 
         local success, result = apiRequest("/api/export" .. qs, "GET")
         if success and type(result) == "table" and result.scripts then
+            local budget = newYieldBudget()
             local count = 0
+            local changedScripts = 0
+            local changedModels = 0
+            local changedGuis = 0
+
+            pcall(function() ChangeHistoryService:SetWaypoint("BloxSync_PullBefore") end)
+
             for _, s in ipairs(result.scripts) do
+                maybeYield(budget)
                 local inst = resolveOrCreateInstance(s.path, s.className, s.runContext)
                 if inst and inst:IsA("LuaSourceContainer") then
                     suppressSourceUntil[inst] = os.clock() + 1.0
@@ -1442,6 +1680,7 @@ local function pullFromIDEToStudio()
                     instancePaths[inst] = s.path
                     if inst.Source ~= s.source then
                         inst.Source = s.source
+                        changedScripts = changedScripts + 1
                     end
                     count = count + 1
                 end
@@ -1450,31 +1689,38 @@ local function pullFromIDEToStudio()
             if result.guis and type(result.guis) == "table" then
                 for _, g in ipairs(result.guis) do
                     if g.guiTree then
-                        applyGuiTree(StarterGui, g.guiTree)
+                        if applyGuiTree(StarterGui, g.guiTree, budget) then
+                            changedGuis = changedGuis + 1
+                        end
                     end
                 end
             end
 
-            if result.models and type(result.models) == "table" then
+            if result.models and type(result.models) == "table" and serverSettings.importModels ~= false and serverSettings.importModelLocations ~= false then
                 for _, m in ipairs(result.models) do
-                    applyModelTransform(m.path, m)
+                    maybeYield(budget)
+                    if applyModelTransform(m.path, m, false, true) then
+                        changedModels = changedModels + 1
+                    end
                 end
             end
 
             if result.lighting then
-                applyLightingUpdate(result.lighting)
+                applyLightingUpdate(result.lighting, false)
             end
 
             if result.worldSettings then
-                applyWorldSettings(result.worldSettings)
+                applyWorldSettings(result.worldSettings, true)
             end
+
+            pcall(function() ChangeHistoryService:SetWaypoint("BloxSync_PullAfter") end)
 
             if result.latestSeq then
                 lastEventSeq = result.latestSeq
             end
 
-            ui.logLabel.Text = "Pulled " .. tostring(count) .. " scripts from IDE."
-            print("[BloxSync] Pulled " .. tostring(count) .. " scripts from IDE.")
+            ui.logLabel.Text = "Pulled " .. tostring(count) .. " scripts (" .. tostring(changedScripts) .. " changed)."
+            print("[BloxSync] Pulled " .. tostring(count) .. " scripts (" .. tostring(changedScripts) .. " updated, " .. tostring(changedGuis) .. " GUIs, " .. tostring(changedModels) .. " models).")
         else
             ui.logLabel.Text = "Pull failed."
         end
@@ -1530,9 +1776,9 @@ local function performHandshake()
             end
 
             if result.autoPull then
-                task.defer(function() pullFromIDEToStudio() end)
+                task.delay(1.0, function() pullFromIDEToStudio() end)
             elseif autoFetchOnStart and result.autoFetch then
-                task.defer(function() fetchAllToIDE("auto_fetch_on_startup") end)
+                task.delay(1.5, function() fetchAllToIDE("auto_fetch_on_startup") end)
             end
         end
         return true
@@ -1549,10 +1795,12 @@ end
 
 local function refreshBaselinesAfterPlaytest()
     -- Absorb/ignore any edits made inside Studio during playtesting so they never push back to IDE
+    local budget = newYieldBudget()
     for inst, _ in pairs(trackedSources) do
         if typeof(inst) == "Instance" and inst:IsDescendantOf(game) and inst:IsA("LuaSourceContainer") then
             lastKnownSource[inst] = inst.Source
         end
+        maybeYield(budget)
     end
     for inst, _ in pairs(trackedInstances) do
         if typeof(inst) == "Instance" and inst:IsDescendantOf(game) then
@@ -1561,6 +1809,7 @@ local function refreshBaselinesAfterPlaytest()
                 instancePaths[inst] = p
             end
         end
+        maybeYield(budget)
     end
 end
 

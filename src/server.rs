@@ -934,7 +934,11 @@ async fn handle_import(
     };
 
     let mut resolved = state.resolve_map_for_handshake(&query);
-    state.file_watcher.ensure_watching(&resolved.map_dir);
+    let map_dir = resolved.map_dir.clone();
+    state.file_watcher.ensure_watching(&map_dir);
+
+    // Hold an import suppression counter for the ENTIRE duration of import (never expires mid-import).
+    state.file_watcher.begin_import_suppression(&map_dir);
 
     let settings = state.config.get_settings();
     let payload = ImportPayload {
@@ -944,17 +948,34 @@ async fn handle_import(
         lighting: body.lighting,
         world_settings: body.world_settings,
     };
-    let import_result = sync_engine::import_data_from_studio(&resolved.map_dir, &settings, &payload);
 
-    for d in &import_result.created_dirs {
-        state.file_watcher.suppress_path(&resolved.map_dir, d, 800);
-    }
-    for f in &import_result.written_files {
-        state.file_watcher.suppress_path(&resolved.map_dir, f, 800);
-    }
+    let map_dir_bg = map_dir.clone();
+    let watcher_bg = Arc::clone(&state.file_watcher);
+    let import_res = tokio::task::spawn_blocking(move || {
+        let res = sync_engine::import_data_from_studio(&map_dir_bg, &settings, &payload);
+        // Seed content hashes for all written files so late OS notifications cannot echo back.
+        watcher_bg.seed_file_hashes_from_paths(&map_dir_bg, &res.written_files);
+        watcher_bg.refresh_tree_after_studio_write(&map_dir_bg);
+        res
+    })
+    .await;
+
+    let import_result = match import_res {
+        Ok(res) => res,
+        Err(e) => {
+            state.file_watcher.end_import_suppression(&map_dir);
+            return Err(err_json(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()));
+        }
+    };
+
+    // Suppress touched paths briefly BEFORE releasing the import suppression counter.
     state
         .file_watcher
-        .refresh_tree_after_studio_write(&resolved.map_dir);
+        .suppress_paths_batch(&map_dir, &import_result.created_dirs, 600);
+    state
+        .file_watcher
+        .suppress_paths_batch(&map_dir, &import_result.written_files, 600);
+    state.file_watcher.end_import_suppression(&map_dir);
 
     resolved.map_record.duplicate_warnings = import_result.duplicate_warnings.clone();
 
@@ -1037,18 +1058,21 @@ async fn handle_create_folder(
         .and_then(|r| Err(r));
     };
 
-    let target_dir = &resolved.map_dir;
-    state.file_watcher.ensure_watching(target_dir);
+    let target_dir = resolved.map_dir.clone();
+    state.file_watcher.ensure_watching(&target_dir);
 
-    for c in sync_engine::get_candidate_paths(target_dir, &path) {
-        state.file_watcher.suppress_path(target_dir, &c, 1500);
-    }
+    let candidates = sync_engine::get_candidate_paths(&target_dir, &path);
+    state.file_watcher.suppress_paths_batch(&target_dir, &candidates, 1500);
 
-    let result = sync_engine::create_folder_in_ide(target_dir, &path);
+    let target_dir_bg = target_dir.clone();
+    let path_bg = path.clone();
+    let result = tokio::task::spawn_blocking(move || sync_engine::create_folder_in_ide(&target_dir_bg, &path_bg))
+        .await
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
     if let Some(ref fp) = result.folder_path {
-        state.file_watcher.suppress_path(target_dir, fp, 1500);
+        state.file_watcher.suppress_path(&target_dir, fp, 1500);
+        state.file_watcher.record_studio_paths(&target_dir, std::slice::from_ref(fp));
     }
-    state.file_watcher.refresh_tree_after_studio_write(target_dir);
 
     let origin_client_id = body
         .get("clientId")
@@ -1057,7 +1081,7 @@ async fn handle_create_folder(
     if result.success && !result.already_existed {
         state
             .file_watcher
-            .publish_event(target_dir, SyncEvent::folder_create(path.clone(), origin_client_id));
+            .publish_event(&target_dir, SyncEvent::folder_create(path.clone(), origin_client_id));
         state.push_activity(
             "ok",
             &format!("Studio -> IDE: Created folder {}", path.join(".")),
@@ -1097,22 +1121,26 @@ async fn handle_rename_instance(
         ));
     };
 
-    let target_dir = &resolved.map_dir;
-    state.file_watcher.ensure_watching(target_dir);
+    let target_dir = resolved.map_dir.clone();
+    state.file_watcher.ensure_watching(&target_dir);
 
-    for c in sync_engine::get_candidate_paths(target_dir, &old_path) {
-        state.file_watcher.suppress_path(target_dir, &c, 1500);
-    }
-    for c in sync_engine::get_candidate_paths(target_dir, &new_path) {
-        state.file_watcher.suppress_path(target_dir, &c, 1500);
-    }
+    let mut pre_suppress = sync_engine::get_candidate_paths(&target_dir, &old_path);
+    pre_suppress.extend(sync_engine::get_candidate_paths(&target_dir, &new_path));
+    state.file_watcher.suppress_paths_batch(&target_dir, &pre_suppress, 1500);
 
-    let result = sync_engine::rename_instance_in_ide(target_dir, &old_path, &new_path);
+    let target_dir_bg = target_dir.clone();
+    let old_bg = old_path.clone();
+    let new_bg = new_path.clone();
+    let result = tokio::task::spawn_blocking(move || sync_engine::rename_instance_in_ide(&target_dir_bg, &old_bg, &new_bg))
+        .await
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    let mut touched = Vec::with_capacity(result.renamed_paths.len() * 2);
     for rp in &result.renamed_paths {
-        state.file_watcher.suppress_path(target_dir, &rp.from, 1500);
-        state.file_watcher.suppress_path(target_dir, &rp.to, 1500);
+        touched.push(rp.from.clone());
+        touched.push(rp.to.clone());
     }
-    state.file_watcher.refresh_tree_after_studio_write(target_dir);
+    state.file_watcher.suppress_paths_batch(&target_dir, &touched, 1500);
+    state.file_watcher.record_studio_paths(&target_dir, &touched);
 
     let class_name = body
         .get("className")
@@ -1125,7 +1153,7 @@ async fn handle_rename_instance(
 
     if result.success {
         state.file_watcher.publish_event(
-            target_dir,
+            &target_dir,
             SyncEvent::rename(old_path.clone(), new_path.clone(), class_name, origin_client_id),
         );
         state.push_activity(
@@ -1169,18 +1197,19 @@ async fn handle_delete_instance(
         ));
     };
 
-    let target_dir = &resolved.map_dir;
-    state.file_watcher.ensure_watching(target_dir);
+    let target_dir = resolved.map_dir.clone();
+    state.file_watcher.ensure_watching(&target_dir);
 
-    for c in sync_engine::get_candidate_paths(target_dir, &path) {
-        state.file_watcher.suppress_path(target_dir, &c, 1500);
-    }
+    let candidates = sync_engine::get_candidate_paths(&target_dir, &path);
+    state.file_watcher.suppress_paths_batch(&target_dir, &candidates, 1500);
 
-    let result = sync_engine::delete_instance_from_ide(target_dir, &path);
-    for dp in &result.deleted_paths {
-        state.file_watcher.suppress_path(target_dir, dp, 1500);
-    }
-    state.file_watcher.refresh_tree_after_studio_write(target_dir);
+    let target_dir_bg = target_dir.clone();
+    let path_bg = path.clone();
+    let result = tokio::task::spawn_blocking(move || sync_engine::delete_instance_from_ide(&target_dir_bg, &path_bg))
+        .await
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    state.file_watcher.suppress_paths_batch(&target_dir, &result.deleted_paths, 1500);
+    state.file_watcher.record_studio_paths(&target_dir, &result.deleted_paths);
 
     let origin_client_id = body
         .get("clientId")
@@ -1189,7 +1218,7 @@ async fn handle_delete_instance(
     if result.success {
         state
             .file_watcher
-            .publish_event(target_dir, SyncEvent::delete(path.clone(), origin_client_id));
+            .publish_event(&target_dir, SyncEvent::delete(path.clone(), origin_client_id));
         state.push_activity(
             "del",
             &format!("Studio -> IDE: Deleted {}", path.join(".")),
@@ -1226,12 +1255,11 @@ async fn handle_update_script(
         ));
     };
 
-    let target_dir = &resolved.map_dir;
-    state.file_watcher.ensure_watching(target_dir);
+    let target_dir = resolved.map_dir.clone();
+    state.file_watcher.ensure_watching(&target_dir);
 
-    for c in sync_engine::get_candidate_paths(target_dir, &path) {
-        state.file_watcher.suppress_path(target_dir, &c, 1500);
-    }
+    let candidates = sync_engine::get_candidate_paths(&target_dir, &path);
+    state.file_watcher.suppress_paths_batch(&target_dir, &candidates, 1500);
 
     let class_name = body
         .get("className")
@@ -1252,24 +1280,24 @@ async fn handle_update_script(
         .unwrap_or("")
         .to_string();
 
-    let result = sync_engine::update_script_from_studio(
-        target_dir,
-        &UpdateScriptInput {
-            path: path.clone(),
-            class_name: class_name.clone(),
-            run_context: run_context.clone(),
-            has_children,
-            source: source.clone(),
-        },
-    );
+    let target_dir_bg = target_dir.clone();
+    let input = UpdateScriptInput {
+        path: path.clone(),
+        class_name: class_name.clone(),
+        run_context: run_context.clone(),
+        has_children,
+        source: source.clone(),
+    };
+    let result = tokio::task::spawn_blocking(move || sync_engine::update_script_from_studio(&target_dir_bg, &input))
+        .await
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
 
+    let mut touched = result.touched_paths.clone();
     if let Some(ref fp) = result.file_path {
-        state.file_watcher.suppress_path(target_dir, fp, 1500);
+        touched.push(fp.clone());
     }
-    for tp in &result.touched_paths {
-        state.file_watcher.suppress_path(target_dir, tp, 1500);
-    }
-    state.file_watcher.refresh_tree_after_studio_write(target_dir);
+    state.file_watcher.suppress_paths_batch(&target_dir, &touched, 1500);
+    state.file_watcher.record_studio_paths(&target_dir, &touched);
 
     let origin_client_id = body
         .get("clientId")
@@ -1277,7 +1305,7 @@ async fn handle_update_script(
         .map(|s| s.to_string());
     if result.success {
         state.file_watcher.publish_event(
-            target_dir,
+            &target_dir,
             SyncEvent::script_update(
                 path.clone(),
                 result.class_name.clone(),

@@ -2,7 +2,7 @@ use crate::config::Settings;
 use crate::utils::{
     deserialize_vec_lenient, ensure_dir, get_init_filename, get_script_extension, hash_text,
     is_ignored_meta_filename, is_init_script_filename, norm_rel, parse_script_filename, read_json,
-    safe_rename, sanitize_name, write_json_atomic, SCRIPT_EXTENSIONS,
+    safe_rename, sanitize_name, write_json_atomic, write_json_if_changed, SCRIPT_EXTENSIONS,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -305,7 +305,7 @@ pub fn load_manifest(map_dir: &Path) -> SyncManifest {
 
 pub fn save_manifest(map_dir: &Path, manifest: &SyncManifest) {
     let _ = ensure_dir(map_dir);
-    if let Err(err) = write_json_atomic(&get_manifest_path(map_dir), manifest) {
+    if let Err(err) = write_json_if_changed(&get_manifest_path(map_dir), manifest) {
         eprintln!("[SyncEngine] Failed to save manifest in {}: {err}", map_dir.display());
     }
 }
@@ -624,8 +624,8 @@ pub fn import_data_from_studio(
 
         if should_write {
             let _ = fs::write(&target_file_path, source.as_bytes());
+            record_written(target_file_path.clone());
         }
-        record_written(target_file_path.clone());
 
         let manifest_key = path_segments.join("/");
         let rel_file = norm_rel(map_dir, &target_file_path).unwrap_or_default();
@@ -650,17 +650,30 @@ pub fn import_data_from_studio(
     let mut grouped_duplicates: BTreeMap<String, Vec<Value>> = BTreeMap::new();
 
     if settings.import_models && !payload.models.is_empty() {
+        // Count exact sanitized model paths so ambiguous duplicate sibling models never overwrite one shared model.json
+        // and cause Studio to teleport the wrong instance.
+        let mut model_path_counts: HashMap<String, usize> = HashMap::new();
+        for m in &payload.models {
+            if m.path.is_empty() {
+                continue;
+            }
+            let key = m.path.iter().map(|s| sanitize_name(s)).collect::<Vec<_>>().join("/");
+            *model_path_counts.entry(key).or_insert(0) += 1;
+        }
+
         for m in &payload.models {
             if m.path.is_empty() {
                 continue;
             }
             let path_segments: Vec<String> = m.path.iter().map(|s| sanitize_name(s)).collect();
+            let path_key = path_segments.join("/");
             let model_name = path_segments.last().unwrap().clone();
+            let is_ambiguous_path = model_path_counts.get(&path_key).copied().unwrap_or(0) > 1;
             let is_dup_heavy =
                 model_frequencies.get(&model_name).copied().unwrap_or(0) >= settings.duplicate_threshold;
             let is_ignored = ignored_set.contains(&model_name.to_ascii_lowercase());
 
-            if is_dup_heavy && is_ignored {
+            if is_ambiguous_path || (is_dup_heavy && is_ignored) {
                 if settings.group_duplicates {
                     grouped_duplicates.entry(model_name).or_default().push(serde_json::json!({
                         "path": m.path.join("/"),
@@ -686,9 +699,11 @@ pub fn import_data_from_studio(
                     "orientation": m.orientation.as_ref().cloned().unwrap_or_else(|| vec![0.0, 0.0, 0.0]),
                     "primaryPart": m.primary_part
                 });
-                if write_json_atomic(&model_meta_path, &model_obj).is_ok() {
-                    record_written(model_meta_path);
+                if let Ok(changed) = write_json_if_changed(&model_meta_path, &model_obj) {
                     imported_models_count += 1;
+                    if changed {
+                        record_written(model_meta_path);
+                    }
                 }
             }
         }
@@ -697,7 +712,7 @@ pub fn import_data_from_studio(
             let ws_dir = map_dir.join("Workspace");
             ensure_dir_tracked(&ws_dir, &mut created_dirs, map_dir);
             let catalog_path = ws_dir.join("_duplicates_catalog.json");
-            let _ = write_json_atomic(
+            let _ = write_json_if_changed(
                 &catalog_path,
                 &serde_json::json!({
                     "description": "Catalog of duplicate models grouped to prevent IDE folder flooding",
@@ -719,9 +734,11 @@ pub fn import_data_from_studio(
         let gui_folder = map_dir.join("StarterGui").join(sanitize_name(name));
         ensure_dir_tracked(&gui_folder, &mut created_dirs, map_dir);
         let gui_file_path = gui_folder.join("gui.json");
-        if write_json_atomic(&gui_file_path, tree).is_ok() {
+        if let Ok(changed) = write_json_if_changed(&gui_file_path, tree) {
             imported_guis_count += 1;
-            record_written(gui_file_path);
+            if changed {
+                record_written(gui_file_path);
+            }
         }
     }
 
@@ -731,7 +748,7 @@ pub fn import_data_from_studio(
             let lighting_dir = map_dir.join("Lighting");
             ensure_dir_tracked(&lighting_dir, &mut created_dirs, map_dir);
             let lighting_path = lighting_dir.join("lighting.json");
-            if write_json_atomic(&lighting_path, lighting).is_ok() {
+            if let Ok(true) = write_json_if_changed(&lighting_path, lighting) {
                 record_written(lighting_path);
             }
         }
@@ -741,7 +758,7 @@ pub fn import_data_from_studio(
     if let Some(ref world) = payload.world_settings {
         if !world.is_null() {
             let world_path = map_dir.join("game_settings.json");
-            if write_json_atomic(&world_path, world).is_ok() {
+            if let Ok(true) = write_json_if_changed(&world_path, world) {
                 record_written(world_path);
             }
         }
@@ -751,10 +768,16 @@ pub fn import_data_from_studio(
     if !model_meta_map.is_empty() {
         let meta_path = map_dir.join(".structure_meta.json");
         let mut merged_meta = read_json::<Map<String, Value>>(&meta_path).unwrap_or_default();
+        let mut meta_changed = false;
         for (k, v) in model_meta_map {
-            merged_meta.insert(k, v);
+            if merged_meta.get(&k) != Some(&v) {
+                merged_meta.insert(k, v);
+                meta_changed = true;
+            }
         }
-        let _ = write_json_atomic(&meta_path, &merged_meta);
+        if meta_changed {
+            let _ = write_json_if_changed(&meta_path, &merged_meta);
+        }
     }
 
     manifest

@@ -1,7 +1,7 @@
 {
   "mapsDir": "E:\\Code\\Roblox",
   "importModels": true,
-  "importModelLocations": true,
+  "importModelLocations": false,
   "duplicateThreshold": 5,
   "ignoredModelNames": [
     "Tree",
